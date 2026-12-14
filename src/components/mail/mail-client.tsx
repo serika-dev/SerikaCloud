@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { useTheme } from "next-themes";
 import {
   Inbox,
   Send,
@@ -40,7 +39,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { AppSwitcher } from "@/components/shared/app-switcher";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { Wordmark } from "@/components/brand";
 import { ComposeDialog } from "./compose-dialog";
 import { OrgAdmin } from "./org-admin";
 import { TicketPanel } from "./ticket-panel";
@@ -150,8 +149,8 @@ function getInitials(name: string): string {
 
 function getAvatarColor(str: string): string {
   const colors = [
-    "bg-emerald-500", "bg-blue-500", "bg-purple-500", "bg-pink-500",
-    "bg-orange-500", "bg-cyan-500", "bg-indigo-500", "bg-rose-500",
+    "bg-primary", "bg-primary", "bg-primary", "bg-pink-500",
+    "bg-primary", "bg-cyan-500", "bg-primary", "bg-rose-500",
   ];
   let hash = 0;
   for (let i = 0; i < str.length; i++) hash = str.charCodeAt(i) + ((hash << 5) - hash);
@@ -206,8 +205,8 @@ function MailboxSetup({ onComplete }: { onComplete: () => void }) {
     <div className="flex-1 flex items-center justify-center p-8">
       <div className="max-w-md w-full space-y-8">
         <div className="text-center">
-          <div className="mx-auto h-16 w-16 rounded-2xl bg-emerald-100 dark:bg-emerald-900/30 flex items-center justify-center mb-4">
-            <AtSign className="h-8 w-8 text-emerald-600 dark:text-emerald-400" />
+          <div className="mx-auto h-16 w-16 rounded-2xl bg-primary/15 flex items-center justify-center mb-4">
+            <AtSign className="h-8 w-8 text-violet" />
           </div>
           <h1 className="text-2xl font-bold">Choose your email address</h1>
           <p className="text-muted-foreground mt-2 text-sm">
@@ -238,17 +237,17 @@ function MailboxSetup({ onComplete }: { onComplete: () => void }) {
               </span>
             )}
             {!checking && available === true && username.length >= 3 && (
-              <span className="text-xs text-purple-500 flex items-center gap-1">
+              <span className="text-xs text-violet flex items-center gap-1">
                 <Check className="h-3 w-3" /> {username}@serika.pro is available
               </span>
             )}
             {!checking && available === false && (
-              <span className="text-xs text-red-500 flex items-center gap-1">
+              <span className="text-xs text-danger flex items-center gap-1">
                 <CircleAlert className="h-3 w-3" /> This address is already taken
               </span>
             )}
             {error && (
-              <span className="text-xs text-red-500 flex items-center gap-1">
+              <span className="text-xs text-danger flex items-center gap-1">
                 <CircleAlert className="h-3 w-3" /> {error}
               </span>
             )}
@@ -256,7 +255,7 @@ function MailboxSetup({ onComplete }: { onComplete: () => void }) {
           <Button
             onClick={handleCreate}
             disabled={!available || creating || username.length < 3}
-            className="w-full h-11 bg-purple-600 hover:bg-purple-700 text-white text-base"
+            className="w-full h-11 bg-primary hover:bg-primary/90 text-white text-base"
           >
             {creating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Mail className="h-4 w-4 mr-2" />}
             {creating ? "Creating..." : "Claim this address"}
@@ -370,7 +369,7 @@ function SettingsPanel({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => 
 
   return (
     <div className="flex-1 flex flex-col min-w-0">
-      <div className="flex items-center gap-3 px-6 py-4 border-b border-zinc-200 dark:border-[#1a1a1a]">
+      <div className="flex items-center gap-3 px-6 py-4 border-b border-border">
         <Button variant="ghost" size="icon-sm" onClick={onClose} className="md:hidden">
           <ChevronLeft className="h-4 w-4" />
         </Button>
@@ -382,17 +381,17 @@ function SettingsPanel({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => 
         {/* Account info */}
         <section>
           <h3 className="text-sm font-bold text-foreground mb-3">Account</h3>
-          <div className="rounded-xl border border-zinc-200 dark:border-[#1a1a1a] bg-zinc-50 dark:bg-[#0d0d0d] p-4 space-y-3">
+          <div className="rounded-xl border border-border bg-white/[0.02] p-4 space-y-3">
             <div className="flex items-center gap-3">
-              <div className="h-12 w-12 rounded-full bg-purple-500 flex items-center justify-center text-white font-bold text-lg">
+              <div className="h-12 w-12 rounded-full bg-primary flex items-center justify-center text-white font-bold text-lg">
                 {mailbox.address[0]?.toUpperCase()}
               </div>
               <div>
                 <p className="text-sm font-semibold">{mailbox.address}</p>
-                <p className="text-xs text-purple-500">Primary address</p>
+                <p className="text-xs text-violet">Primary address</p>
               </div>
             </div>
-            <div className="pt-2 border-t border-zinc-200 dark:border-[#222]">
+            <div className="pt-2 border-t border-border">
               <label className="text-xs font-medium text-muted-foreground mb-1.5 block">Appear As (Default Name)</label>
               <div className="flex items-center gap-2">
                 <Input
@@ -405,7 +404,7 @@ function SettingsPanel({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => 
                   onClick={saveMailboxDisplayName}
                   disabled={savingMailboxName}
                   size="sm"
-                  className="bg-purple-600 hover:bg-purple-700 text-white shrink-0"
+                  className="bg-primary hover:bg-primary/90 text-white shrink-0"
                 >
                   {savingMailboxName ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save"}
                 </Button>
@@ -425,18 +424,18 @@ function SettingsPanel({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => 
             {loading ? (
               <div className="space-y-2">
                 {[1, 2].map((i) => (
-                  <div key={i} className="h-12 rounded-lg bg-zinc-100 dark:bg-zinc-900 animate-pulse" />
+                  <div key={i} className="h-12 rounded-lg bg-zinc-900 animate-pulse" />
                 ))}
               </div>
             ) : aliases.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 p-4 text-center">
+              <div className="rounded-lg border border-dashed border-zinc-700 p-4 text-center">
                 <p className="text-xs text-muted-foreground">No aliases yet</p>
               </div>
             ) : (
               aliases.map((alias) => (
                 <div
                   key={alias.id}
-                  className="rounded-lg border border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] px-4 py-3 space-y-2"
+                  className="rounded-lg border border-border bg-white/[0.04] px-4 py-3 space-y-2"
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
@@ -447,7 +446,7 @@ function SettingsPanel({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => 
                       variant="ghost"
                       size="icon-sm"
                       onClick={() => deleteAlias(alias.id)}
-                      className="text-red-500 hover:text-red-400 hover:bg-red-500/10"
+                      className="text-danger hover:text-danger hover:bg-red-500/10"
                     >
                       <X className="h-3.5 w-3.5" />
                     </Button>
@@ -471,7 +470,7 @@ function SettingsPanel({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => 
                           onClick={() => saveAliasDisplayName(alias.id)}
                           disabled={savingAliasId === alias.id}
                           size="sm"
-                          className="h-7 bg-purple-600 hover:bg-purple-700 text-white px-2"
+                          className="h-7 bg-primary hover:bg-primary/90 text-white px-2"
                         >
                           {savingAliasId === alias.id ? <Loader2 className="h-3 w-3 animate-spin" /> : "Save"}
                         </Button>
@@ -479,7 +478,7 @@ function SettingsPanel({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => 
                     ) : (
                       <button
                         onClick={() => startEditingAlias(alias)}
-                        className="text-sm text-foreground hover:text-purple-500 transition-colors"
+                        className="text-sm text-foreground hover:text-violet transition-colors"
                       >
                         {alias.displayName || <span className="text-muted-foreground/50 italic">No name set</span>}
                       </button>
@@ -506,7 +505,7 @@ function SettingsPanel({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => 
                 onClick={createAlias}
                 disabled={creating || newAlias.length < 3}
                 size="sm"
-                className="gap-1.5 bg-purple-600 hover:bg-purple-700 text-white h-9"
+                className="gap-1.5 bg-primary hover:bg-primary/90 text-white h-9"
               >
                 {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
                 Add
@@ -517,10 +516,10 @@ function SettingsPanel({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => 
 
         {/* Info */}
         <section>
-          <h3 className="text-sm font-bold text-foreground mb-1">About SerikaMail</h3>
-          <div className="rounded-xl border border-zinc-200 dark:border-[#1a1a1a] bg-zinc-50 dark:bg-[#0d0d0d] p-4">
+          <h3 className="text-sm font-bold text-foreground mb-1">About Serika Mail</h3>
+          <div className="rounded-xl border border-border bg-white/[0.02] p-4">
             <p className="text-xs text-muted-foreground leading-relaxed">
-              SerikaMail gives you a professional @serika.pro email address. Emails are sent via AWS SES
+              Serika Mail gives you a professional @serika.pro email address. Emails are sent via AWS SES
               and received via webhook. All aliases route to your primary inbox.
             </p>
           </div>
@@ -532,8 +531,8 @@ function SettingsPanel({ mailbox, onClose }: { mailbox: Mailbox; onClose: () => 
 
 // ─── Main Mail Client ────────────────────────────────────────────────────────
 export function MailClient() {
-  const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme === "dark";
+  // SerikaCloud is dark only; HTML mail is shown inverted to match.
+  const isDark = true;
   const [folders, setFolders] = useState<MailFolder[]>([]);
   const [emails, setEmails] = useState<Email[]>([]);
   const [mailbox, setMailbox] = useState<Mailbox | null>(null);
@@ -734,16 +733,12 @@ export function MailClient() {
   if (needsSetup) {
     return (
       <div className="flex w-full h-full">
-        <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-zinc-200 dark:border-[#1a1a1a] bg-zinc-50/80 dark:bg-[#0a0a0a]/80 backdrop-blur-sm">
+        <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
           <div className="flex items-center gap-2 px-4 py-4">
             <AppSwitcher current="mail" />
-            <div className="flex items-center gap-1.5">
-              <Mail className="h-4 w-4 text-purple-500" />
-              <span className="font-bold text-sm">SerikaMail</span>
-            </div>
+            <Wordmark app="mail" className="text-lg" />
           </div>
           <div className="flex-1" />
-          <div className="px-3 pb-3"><ThemeToggle /></div>
         </aside>
         <MailboxSetup onComplete={fetchEmails} />
       </div>
@@ -856,13 +851,13 @@ export function MailClient() {
 
       {/* Email List */}
       <div
-        className={`flex-1 flex flex-col border-r border-zinc-200 dark:border-[#1a1a1a] min-w-0 ${
+        className={`flex-1 flex flex-col border-r border-border min-w-0 ${
           mobileView === "detail" ? "hidden md:flex" : "flex"
         }`}
         style={{ maxWidth: selectedEmail ? "420px" : undefined }}
       >
         {/* List Header */}
-        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-zinc-200 dark:border-[#1a1a1a] bg-white/50 dark:bg-[#0a0a0a]/50 backdrop-blur-sm">
+        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border bg-[#0a0a0a]/50">
           <div className="md:hidden">
             <AppSwitcher current="mail" />
           </div>
@@ -872,7 +867,7 @@ export function MailClient() {
               placeholder="Search emails..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-8 h-8 text-sm bg-zinc-100/80 dark:bg-zinc-900/50 border-transparent focus:border-purple-500/30"
+              className="pl-8 h-8 text-sm bg-zinc-900/50 border-transparent focus:border-primary/30"
             />
           </div>
           <Button variant="ghost" size="icon-sm" onClick={fetchEmails} className="shrink-0 h-8 w-8">
@@ -882,7 +877,7 @@ export function MailClient() {
             <Button
               variant="ghost" size="sm"
               onClick={() => { setReplyTo(null); setComposing(true); }}
-              className="text-purple-500"
+              className="text-violet"
             >
               <Pen className="h-4 w-4" />
             </Button>
@@ -890,7 +885,7 @@ export function MailClient() {
         </div>
 
         {/* Folder title bar */}
-        <div className="px-4 py-2 border-b border-zinc-100 dark:border-[#111] flex items-center justify-between">
+        <div className="px-4 py-2 border-b border-[#111] flex items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
             {showStarred ? "Starred" : sortedFolders.find((f) => f.type === activeFolder)?.name || activeFolder}
             {!showStarred && (
@@ -907,11 +902,11 @@ export function MailClient() {
             <div className="space-y-px">
               {[...Array(10)].map((_, i) => (
                 <div key={i} className="flex items-center gap-3 px-4 py-3">
-                  <div className="h-9 w-9 rounded-full bg-zinc-100 dark:bg-zinc-800 animate-pulse shrink-0" />
+                  <div className="h-9 w-9 rounded-full bg-zinc-800 animate-pulse shrink-0" />
                   <div className="flex-1 space-y-1.5">
-                    <div className="h-3 w-24 bg-zinc-100 dark:bg-zinc-800 rounded animate-pulse" />
-                    <div className="h-3 w-48 bg-zinc-100 dark:bg-zinc-800 rounded animate-pulse" />
-                    <div className="h-2.5 w-64 bg-zinc-50 dark:bg-zinc-900 rounded animate-pulse" />
+                    <div className="h-3 w-24 bg-zinc-800 rounded animate-pulse" />
+                    <div className="h-3 w-48 bg-zinc-800 rounded animate-pulse" />
+                    <div className="h-2.5 w-64 bg-zinc-900 rounded animate-pulse" />
                   </div>
                 </div>
               ))}
@@ -930,11 +925,11 @@ export function MailClient() {
                 <button
                   key={email.id}
                   onClick={() => selectEmail(email)}
-                  className={`w-full text-left px-4 py-3 transition-all border-b border-zinc-100/80 dark:border-[#111]/80 hover:bg-zinc-50 dark:hover:bg-zinc-900/40 ${
+                  className={`w-full text-left px-4 py-3 transition-all border-b border-[#111]/80 hover:bg-zinc-900/40 ${
                     selectedEmail?.id === email.id
-                      ? "bg-purple-50/60 dark:bg-purple-500/5 border-l-2 border-l-purple-500"
+                      ? "bg-primary/5 border-l-2 border-l-purple-500"
                       : "border-l-2 border-l-transparent"
-                  } ${!email.isRead ? "bg-white dark:bg-[#0d0d0d]" : ""}`}
+                  } ${!email.isRead ? "bg-white/[0.02]" : ""}`}
                 >
                   <div className="flex items-start gap-3">
                     <div className={`h-9 w-9 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0 ${getAvatarColor(email.fromAddress)}`}>
@@ -950,7 +945,7 @@ export function MailClient() {
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 mt-0.5">
-                        {!email.isRead && <div className="h-1.5 w-1.5 rounded-full bg-purple-500 shrink-0" />}
+                        {!email.isRead && <div className="h-1.5 w-1.5 rounded-full bg-primary shrink-0" />}
                         <p className={`text-[13px] truncate ${!email.isRead ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
                           {email.subject || "(No subject)"}
                         </p>
@@ -980,9 +975,9 @@ export function MailClient() {
 
       {/* Email Detail */}
       {selectedEmail ? (
-        <div className={`flex-1 flex flex-col min-w-0 bg-white dark:bg-[#0a0a0a] ${mobileView === "list" ? "hidden md:flex" : "flex"}`}>
+        <div className={`flex-1 flex flex-col min-w-0 bg-card ${mobileView === "list" ? "hidden md:flex" : "flex"}`}>
           {/* Detail Header */}
-          <div className="flex items-center gap-1 px-4 py-2.5 border-b border-zinc-200 dark:border-[#1a1a1a]">
+          <div className="flex items-center gap-1 px-4 py-2.5 border-b border-border">
             <Button variant="ghost" size="icon-sm" onClick={() => { setSelectedEmail(null); setMobileView("list"); }} className="md:hidden">
               <ChevronLeft className="h-4 w-4" />
             </Button>
@@ -1004,7 +999,7 @@ export function MailClient() {
               <Forward className="h-4 w-4" />
             </Button>
             <Separator orientation="vertical" className="h-4 mx-1" />
-            <Button variant="ghost" size="icon-sm" onClick={() => deleteEmail(selectedEmail.id)} title="Delete" className="text-red-500 hover:text-red-400 hover:bg-red-500/10">
+            <Button variant="ghost" size="icon-sm" onClick={() => deleteEmail(selectedEmail.id)} title="Delete" className="text-danger hover:text-danger hover:bg-red-500/10">
               <Trash2 className="h-4 w-4" />
             </Button>
           </div>
@@ -1042,7 +1037,7 @@ export function MailClient() {
                   {selectedEmail.attachments.map((att) => (
                     <div
                       key={att.id}
-                      className="flex items-center gap-2 rounded-lg border border-zinc-200 dark:border-[#1a1a1a] bg-zinc-50 dark:bg-[#111] px-3 py-2 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                      className="flex items-center gap-2 rounded-lg border border-border bg-white/[0.04] px-3 py-2 text-sm hover:bg-zinc-800 transition-colors cursor-pointer"
                     >
                       <Paperclip className="h-3.5 w-3.5 text-muted-foreground" />
                       <span className="truncate max-w-[180px]">{att.filename}</span>
@@ -1061,14 +1056,14 @@ export function MailClient() {
                   className=""
               >
                 <iframe
-                  srcDoc={`<!DOCTYPE html><html><head><style>*{box-sizing:border-box;}body{margin:0;padding:16px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:14px;line-height:1.7;background:${isDark ? '#0d0d0d' : '#f5f5f5'};${isDark ? 'filter:invert(1) hue-rotate(180deg);' : ''}}img,video{${isDark ? 'filter:invert(1) hue-rotate(180deg);' : ''}max-width:100%;height:auto;}blockquote{border-left:3px solid #a855f7;margin:8px 0;padding:4px 12px;}table{border-collapse:collapse;max-width:100%;}td,th{padding:4px 8px;}p{margin:0 0 0.75em;}pre,code{padding:2px 5px;border-radius:3px;font-size:12px;}hr{border:none;border-top:1px solid #ccc;}</style></head><body>${selectedEmail.bodyHtml.replace(/`/g, '\`')}</body></html>`}
+                  srcDoc={`<!DOCTYPE html><html><head><meta name="referrer" content="no-referrer"><base target="_blank"><style>*{box-sizing:border-box;}body{margin:0;padding:16px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:14px;line-height:1.7;background:#f2f2f2;color:#111;${isDark ? 'filter:invert(1) hue-rotate(180deg);' : ''}}img,video{${isDark ? 'filter:invert(1) hue-rotate(180deg);' : ''}max-width:100%;height:auto;}blockquote{border-left:3px solid #a855f7;margin:8px 0;padding:4px 12px;}table{border-collapse:collapse;max-width:100%;}td,th{padding:4px 8px;}p{margin:0 0 0.75em;}pre,code{padding:2px 5px;border-radius:3px;font-size:12px;}hr{border:none;border-top:1px solid #ccc;}</style></head><body>${selectedEmail.bodyHtml}</body></html>`}
                   className="w-full rounded-lg border-0"
                   style={{ minHeight: 120, height: 1 }}
                   onLoad={(e) => {
                     const iframe = e.currentTarget;
                     iframe.style.height = iframe.contentDocument?.documentElement.scrollHeight + 'px';
                   }}
-                  sandbox="allow-same-origin"
+                  sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
                   title="Email content"
                 />
               </div>
@@ -1079,10 +1074,10 @@ export function MailClient() {
               )}
 
               {/* Quick reply area */}
-              <div className="mt-8 pt-4 border-t border-zinc-200 dark:border-[#1a1a1a]">
+              <div className="mt-8 pt-4 border-t border-border">
                 <button
                   onClick={() => handleReply(selectedEmail)}
-                  className="w-full text-left px-4 py-3 rounded-lg border border-zinc-200 dark:border-[#1a1a1a] text-sm text-muted-foreground hover:border-purple-500/30 hover:bg-purple-50/30 dark:hover:bg-purple-500/5 transition-colors"
+                  className="w-full text-left px-4 py-3 rounded-lg border border-border text-sm text-muted-foreground hover:border-primary/30 hover:bg-primary/5 transition-colors"
                 >
                   Click here to reply...
                 </button>
@@ -1091,9 +1086,9 @@ export function MailClient() {
           </div>
         </div>
       ) : (
-        <div className="hidden md:flex flex-1 items-center justify-center text-muted-foreground bg-zinc-50/50 dark:bg-[#060606]">
+        <div className="hidden md:flex flex-1 items-center justify-center text-muted-foreground bg-[#060606]">
           <div className="text-center">
-            <div className="mx-auto h-16 w-16 rounded-2xl bg-zinc-100 dark:bg-zinc-900 flex items-center justify-center mb-4">
+            <div className="mx-auto h-16 w-16 rounded-2xl bg-zinc-900 flex items-center justify-center mb-4">
               <Mail className="h-8 w-8 opacity-20" />
             </div>
             <p className="text-sm font-medium">Select an email to read</p>
@@ -1145,23 +1140,20 @@ function Sidebar({
   const [orgExpanded, setOrgExpanded] = useState<string | null>(null);
 
   return (
-    <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-zinc-200 dark:border-[#1a1a1a] bg-zinc-50/80 dark:bg-[#0a0a0a]">
+    <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
       <div className="flex items-center gap-2 px-4 py-4">
         <AppSwitcher current="mail" />
-        <div className="flex items-center gap-1.5">
-          <Mail className="h-4 w-4 text-purple-500" />
-          <span className="font-bold text-sm">SerikaMail</span>
-        </div>
+        <Wordmark app="mail" className="text-lg" />
       </div>
 
       <div className="px-3 pb-3">
-        <Button onClick={onCompose} className="w-full gap-2 bg-purple-600 hover:bg-purple-700 text-white shadow-sm shadow-purple-500/20">
+        <Button onClick={onCompose} className="w-full gap-2 bg-primary hover:bg-primary/90 text-white shadow-sm">
           <Pen className="h-4 w-4" />
           Compose
         </Button>
       </div>
 
-      <Separator className="bg-zinc-200 dark:bg-[#1a1a1a]" />
+      <Separator className="bg-[#1a1a1a]" />
 
       <nav className="flex-1 overflow-auto py-2 px-2 space-y-0.5">
         {folders.map((folder) => {
@@ -1174,14 +1166,14 @@ function Sidebar({
               onClick={() => onFolderClick(folder.type)}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
                 isActive
-                  ? "bg-purple-100/60 text-purple-700 dark:bg-purple-500/15 dark:text-purple-400"
-                  : "text-muted-foreground hover:text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
+                  ? "bg-primary/15 text-violet"
+                  : "text-muted-foreground hover:text-foreground hover:bg-zinc-800/50"
               }`}
             >
               <Icon className="h-4 w-4 shrink-0" />
               <span className="truncate flex-1 text-left">{folder.name}</span>
               {showBadge && (
-                <span className="text-[10px] font-bold bg-purple-500 text-white rounded-full h-4.5 min-w-[18px] flex items-center justify-center px-1">
+                <span className="text-xs font-semibold text-violet tabular-nums">
                   {folder.unreadCount}
                 </span>
               )}
@@ -1196,8 +1188,8 @@ function Sidebar({
           onClick={onStarredClick}
           className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
             showStarred && !showSettings && !orgView
-              ? "bg-yellow-100/60 text-yellow-700 dark:bg-yellow-500/15 dark:text-yellow-400"
-              : "text-muted-foreground hover:text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
+              ? "bg-yellow-500/15 text-yellow-400"
+              : "text-muted-foreground hover:text-foreground hover:bg-zinc-800/50"
           }`}
         >
           <Star className="h-4 w-4 shrink-0" />
@@ -1209,8 +1201,8 @@ function Sidebar({
           onClick={onImapClick}
           className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
             showImap
-              ? "bg-purple-100/60 text-purple-700 dark:bg-purple-500/15 dark:text-purple-400"
-              : "text-muted-foreground hover:text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
+              ? "bg-primary/15 text-violet"
+              : "text-muted-foreground hover:text-foreground hover:bg-zinc-800/50"
           }`}
         >
           <Server className="h-4 w-4 shrink-0" />
@@ -1220,7 +1212,7 @@ function Sidebar({
         {/* Organizations */}
         {orgs && orgs.length > 0 && (
           <>
-            <Separator className="my-2 bg-zinc-200 dark:bg-[#1a1a1a]" />
+            <Separator className="my-2 bg-[#1a1a1a]" />
             <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/50 px-3 py-1">Organizations</p>
             {orgs.map((org) => {
               const isExpanded = orgExpanded === org.id;
@@ -1228,22 +1220,22 @@ function Sidebar({
                 <div key={org.id}>
                   <button
                     onClick={() => setOrgExpanded(isExpanded ? null : org.id)}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all text-muted-foreground hover:text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all text-muted-foreground hover:text-foreground hover:bg-zinc-800/50"
                   >
-                    <Building2 className="h-4 w-4 shrink-0 text-purple-500" />
+                    <Building2 className="h-4 w-4 shrink-0 text-violet" />
                     <span className="flex-1 text-left truncate">{org.name}</span>
                     <span className="text-[9px] text-muted-foreground/50">{org.memberCount}</span>
                     {isExpanded ? <ChevronUp className="h-3 w-3 shrink-0" /> : <ChevronDown className="h-3 w-3 shrink-0" />}
                   </button>
 
                   {isExpanded && (
-                    <div className="ml-4 pl-2 border-l border-zinc-200 dark:border-zinc-800 space-y-0.5 mb-1">
+                    <div className="ml-4 pl-2 border-l border-zinc-800 space-y-0.5 mb-1">
                       <button
                         onClick={() => onOrgView?.(org.id, "admin")}
                         className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
                           activeOrgId === org.id && orgView === "admin"
-                            ? "bg-purple-100/60 text-purple-700 dark:bg-purple-500/15 dark:text-purple-400"
-                            : "text-muted-foreground hover:text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
+                            ? "bg-primary/15 text-violet"
+                            : "text-muted-foreground hover:text-foreground hover:bg-zinc-800/50"
                         }`}
                       >
                         <Settings className="h-3.5 w-3.5" />
@@ -1253,8 +1245,8 @@ function Sidebar({
                         onClick={() => onOrgView?.(org.id, "tickets")}
                         className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium transition-all ${
                           activeOrgId === org.id && orgView === "tickets"
-                            ? "bg-purple-100/60 text-purple-700 dark:bg-purple-500/15 dark:text-purple-400"
-                            : "text-muted-foreground hover:text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
+                            ? "bg-primary/15 text-violet"
+                            : "text-muted-foreground hover:text-foreground hover:bg-zinc-800/50"
                         }`}
                       >
                         <AlertTriangle className="h-3.5 w-3.5" />
@@ -1268,13 +1260,13 @@ function Sidebar({
                           {groupMailboxes.map((mb) => (
                             <button
                               key={mb.id}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800/50 transition-all"
+                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-zinc-800/50 transition-all"
                               title={mb.address}
                             >
                               <Users className="h-3.5 w-3.5" />
                               <span className="truncate">{mb.displayName || mb.address.split("@")[0]}</span>
                               {mb.unreadCount ? (
-                                <span className="text-[9px] font-bold bg-purple-500 text-white rounded-full min-w-[14px] h-[14px] flex items-center justify-center px-0.5 ml-auto">
+                                <span className="ml-auto text-[11px] font-semibold text-violet tabular-nums">
                                   {mb.unreadCount}
                                 </span>
                               ) : null}
@@ -1292,10 +1284,10 @@ function Sidebar({
       </nav>
 
       <div className="px-3 pb-3 space-y-1.5">
-        <Separator className="bg-zinc-200 dark:bg-[#1a1a1a]" />
+        <Separator className="bg-[#1a1a1a]" />
         {mailbox && (
           <div className="px-1 py-1.5">
-            <p className="text-[10px] font-mono text-purple-500 truncate">{mailbox.address}</p>
+            <p className="text-[10px] font-mono text-violet truncate">{mailbox.address}</p>
             {mailbox.aliases && mailbox.aliases.length > 0 && (
               <div className="mt-0.5">
                 {mailbox.aliases.map((a) => (
@@ -1305,9 +1297,8 @@ function Sidebar({
             )}
           </div>
         )}
-        <div className="flex items-center justify-between pt-1">
-          <ThemeToggle />
-          <Button variant="ghost" size="icon-sm" onClick={onSettingsClick} className={showSettings ? "text-purple-500" : "text-muted-foreground"}>
+        <div className="flex items-center justify-end pt-1">
+          <Button variant="ghost" size="icon-sm" onClick={onSettingsClick} className={showSettings ? "text-violet" : "text-muted-foreground"}>
             <Settings className="h-4 w-4" />
           </Button>
         </div>

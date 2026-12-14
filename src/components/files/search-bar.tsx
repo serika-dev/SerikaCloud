@@ -23,7 +23,7 @@ export function SearchBar({ onSearch }: SearchBarProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="relative flex-1 max-w-md">
+    <form onSubmit={handleSubmit} role="search" className="relative w-full max-w-md flex-1 sm:w-72">
       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
       <Input
         value={query}
@@ -31,8 +31,9 @@ export function SearchBar({ onSearch }: SearchBarProps) {
           setQuery(e.target.value);
           if (!e.target.value) onSearch("");
         }}
-        placeholder="Search files..."
-        className="pl-9 pr-8 h-9"
+        placeholder="Search files"
+        aria-label="Search files"
+        className="h-9 border-white/10 bg-white/[0.04] pl-9 pr-8"
       />
       {query && (
         <Button

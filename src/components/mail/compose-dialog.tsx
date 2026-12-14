@@ -133,9 +133,9 @@ export function ComposeDialog({
 
   if (minimized) {
     return (
-      <div className="fixed bottom-0 right-4 z-50 w-72 rounded-t-xl border border-b-0 border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] shadow-xl">
+      <div className="fixed bottom-0 right-4 z-50 w-72 rounded-t-xl border border-b-0 border-border bg-white/[0.04] shadow-xl">
         <div
-          className="flex items-center justify-between px-4 py-2.5 cursor-pointer rounded-t-xl bg-purple-600 text-white"
+          className="flex items-center justify-between px-4 py-2.5 cursor-pointer rounded-t-xl bg-primary text-white"
           onClick={() => setMinimized(false)}
         >
           <span className="text-sm font-medium truncate">{subject || "New Message"}</span>
@@ -154,11 +154,11 @@ export function ComposeDialog({
 
   return (
     <div
-      className="fixed bottom-0 right-4 z-50 w-full max-w-[560px] rounded-t-xl border border-b-0 border-zinc-200 dark:border-[#2a2a2a] bg-white dark:bg-[#111] shadow-2xl flex flex-col"
+      className="fixed bottom-0 right-4 z-50 w-full max-w-[560px] rounded-t-xl border border-b-0 border-[#2a2a2a] bg-white/[0.04] shadow-2xl flex flex-col"
       style={{ maxHeight: "75vh" }}
     >
       {/* Title bar */}
-      <div className="flex items-center justify-between px-4 py-2.5 rounded-t-xl bg-gradient-to-r from-purple-700 to-purple-500 text-white shrink-0">
+      <div className="flex items-center justify-between px-4 py-2.5 rounded-t-xl text-white shrink-0">
         <span className="text-sm font-semibold tracking-tight">
           {replyTo ? `Re: ${replyTo.subject}` : "New Message"}
         </span>
@@ -173,19 +173,19 @@ export function ComposeDialog({
       </div>
 
       {/* Headers */}
-      <div className="border-b border-zinc-100 dark:border-[#222] shrink-0">
+      <div className="border-b border-border shrink-0">
         {/* From */}
-        <div className="flex items-center px-4 py-2 border-b border-zinc-100 dark:border-[#1e1e1e] relative">
+        <div className="flex items-center px-4 py-2 border-b border-[#1e1e1e] relative">
           <span className="text-xs font-medium text-muted-foreground w-12 shrink-0">From</span>
           <button
             onClick={() => allAddresses.length > 1 && setShowFromPicker(!showFromPicker)}
-            className="flex items-center gap-1.5 text-sm text-foreground hover:text-purple-500 transition-colors font-mono"
+            className="flex items-center gap-1.5 text-sm text-foreground hover:text-violet transition-colors font-mono"
           >
             {fromAddress}
             {allAddresses.length > 1 && <ChevronDown className="h-3 w-3 text-muted-foreground" />}
           </button>
           {showFromPicker && allAddresses.length > 1 && (
-            <div className="absolute top-full left-12 z-10 mt-1 w-64 rounded-lg border border-zinc-200 dark:border-[#2a2a2a] bg-white dark:bg-[#161616] shadow-xl overflow-hidden">
+            <div className="absolute top-full left-12 z-10 mt-1 w-64 rounded-lg border border-[#2a2a2a] bg-[#161616] shadow-xl overflow-hidden">
               {allAddresses.map((addr) => (
                 <button
                   key={addr}
@@ -194,8 +194,8 @@ export function ComposeDialog({
                     updateDisplayName(addr);
                     setShowFromPicker(false);
                   }}
-                  className={`w-full text-left px-3 py-2.5 text-sm font-mono hover:bg-purple-50 dark:hover:bg-purple-500/10 transition-colors ${
-                    addr === fromAddress ? "text-purple-600 dark:text-purple-400 bg-purple-50/50 dark:bg-purple-500/5" : "text-foreground"
+                  className={`w-full text-left px-3 py-2.5 text-sm font-mono hover:bg-primary/10 transition-colors ${
+                    addr === fromAddress ? "text-violet bg-primary/5" : "text-foreground"
                   }`}
                 >
                   {addr}
@@ -206,7 +206,7 @@ export function ComposeDialog({
         </div>
 
         {/* Appear As */}
-        <div className="flex items-center px-4 py-1.5 border-b border-zinc-100 dark:border-[#1e1e1e]">
+        <div className="flex items-center px-4 py-1.5 border-b border-[#1e1e1e]">
           <span className="text-xs font-medium text-muted-foreground w-12 shrink-0">Appear</span>
           <Input
             value={displayName}
@@ -217,7 +217,7 @@ export function ComposeDialog({
         </div>
 
         {/* To */}
-        <div className="flex items-center px-4 py-1.5 border-b border-zinc-100 dark:border-[#1e1e1e]">
+        <div className="flex items-center px-4 py-1.5 border-b border-[#1e1e1e]">
           <span className="text-xs font-medium text-muted-foreground w-12 shrink-0">To</span>
           <Input
             value={to}
@@ -226,7 +226,7 @@ export function ComposeDialog({
             className="border-none h-7 text-sm px-0 shadow-none focus-visible:ring-0 placeholder:text-muted-foreground/50"
           />
           {!showCc && (
-            <button onClick={() => setShowCc(true)} className="text-xs text-muted-foreground hover:text-purple-500 transition-colors shrink-0 px-1">
+            <button onClick={() => setShowCc(true)} className="text-xs text-muted-foreground hover:text-violet transition-colors shrink-0 px-1">
               Cc
             </button>
           )}
@@ -234,7 +234,7 @@ export function ComposeDialog({
 
         {/* Cc */}
         {showCc && (
-          <div className="flex items-center px-4 py-1.5 border-b border-zinc-100 dark:border-[#1e1e1e]">
+          <div className="flex items-center px-4 py-1.5 border-b border-[#1e1e1e]">
             <span className="text-xs font-medium text-muted-foreground w-12 shrink-0">Cc</span>
             <Input
               value={cc}
@@ -270,12 +270,12 @@ export function ComposeDialog({
 
         {/* Quoted reply block */}
         {replyTo && (
-          <div className="mx-4 mb-3 rounded-lg border-l-4 border-purple-400 dark:border-purple-600 bg-purple-50/60 dark:bg-purple-500/5 overflow-hidden">
-            <div className="px-3 py-2 bg-purple-100/60 dark:bg-purple-500/10 flex items-center gap-2 border-b border-purple-200/50 dark:border-purple-500/20">
-              <span className="text-xs font-semibold text-purple-700 dark:text-purple-400">
+          <div className="mx-4 mb-3 rounded-lg border-l-4 border-primary bg-primary/5 overflow-hidden">
+            <div className="px-3 py-2 bg-primary/10 flex items-center gap-2 border-b border-primary/20">
+              <span className="text-xs font-semibold text-violet">
                 {replyTo.fromName || replyTo.fromAddress}
               </span>
-              <span className="text-xs text-purple-500/70 dark:text-purple-400/60 font-mono">&lt;{replyTo.fromAddress}&gt;</span>
+              <span className="text-xs text-violet/60 font-mono">&lt;{replyTo.fromAddress}&gt;</span>
               {replyTo.receivedAt && (
                 <span className="text-xs text-muted-foreground/60 ml-auto">
                   {new Date(replyTo.receivedAt).toLocaleString()}
@@ -292,19 +292,19 @@ export function ComposeDialog({
       </div>
 
       {/* Footer */}
-      <div className="flex items-center justify-between px-4 py-2.5 border-t border-zinc-100 dark:border-[#1e1e1e] shrink-0 bg-zinc-50/50 dark:bg-[#0f0f0f]/50">
+      <div className="flex items-center justify-between px-4 py-2.5 border-t border-[#1e1e1e] shrink-0 bg-[#0f0f0f]/50">
         <Button
           onClick={handleSend}
           disabled={sending || !to.trim()}
           size="sm"
-          className="gap-2 bg-purple-600 hover:bg-purple-700 text-white shadow-sm shadow-purple-500/20 px-5"
+          className="gap-2 bg-primary hover:bg-primary/90 text-white shadow-sm px-5"
         >
           <Send className="h-3.5 w-3.5" />
           {sending ? "Sending..." : "Send"}
         </Button>
         <button
           onClick={onClose}
-          className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-zinc-200 dark:hover:bg-zinc-800 rounded transition-colors"
+          className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-zinc-800 rounded transition-colors"
         >
           <X className="h-4 w-4" />
         </button>

@@ -1,8 +1,6 @@
 "use client";
 
-import { Progress } from "@/components/ui/progress";
 import { formatBytes } from "@/lib/utils";
-import { CloudIcon } from "lucide-react";
 
 interface StorageIndicatorProps {
   used: number;
@@ -10,25 +8,31 @@ interface StorageIndicatorProps {
 }
 
 export function StorageIndicator({ used, limit }: StorageIndicatorProps) {
-  const percentage = Math.min((used / limit) * 100, 100);
+  const percentage = limit > 0 ? Math.min((used / limit) * 100, 100) : 100;
   const isNearFull = percentage > 80;
   const isFull = percentage > 95;
 
   return (
-    <div className="space-y-2 px-1">
-      <div className="flex items-center gap-2">
-        <CloudIcon className="h-4 w-4 text-muted-foreground" />
-        <span className="text-xs font-medium text-muted-foreground">Storage</span>
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between text-xs">
+        <span className="font-semibold">Storage</span>
+        <span className="text-muted-foreground tabular-nums">{Math.round(percentage)}%</span>
       </div>
-      <Progress
-        value={percentage}
-        className={`h-2 ${isFull ? "[&>div]:bg-red-500" : isNearFull ? "[&>div]:bg-amber-500" : "[&>div]:bg-primary"}`}
-      />
-      <p className="text-xs text-muted-foreground">
-        <span className={isFull ? "text-red-500 font-medium" : ""}>
-          {formatBytes(used)}
-        </span>
-        {" "}of {formatBytes(limit)} used
+      <div
+        className="h-1.5 overflow-hidden rounded-full bg-raised"
+        role="progressbar"
+        aria-label="Storage used"
+        aria-valuenow={Math.round(percentage)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <div
+          className={`h-full rounded-full transition-[width] duration-500 ${isFull ? "bg-danger" : isNearFull ? "bg-warn" : "bg-primary"}`}
+          style={{ width: `${percentage}%` }}
+        />
+      </div>
+      <p className="text-xs text-muted-foreground tabular-nums">
+        <span className={isFull ? "font-medium text-danger" : ""}>{formatBytes(used)}</span> of {formatBytes(limit)}
       </p>
     </div>
   );

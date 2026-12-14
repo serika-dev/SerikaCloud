@@ -14,9 +14,9 @@ export function formatBytes(bytes: number | bigint, decimals = 2): string {
 
   const k = 1024;
   const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ["Bytes", "KB", "MB", "GB", "TB"];
+  const sizes = ["Bytes", "KB", "MB", "GB", "TB", "PB"];
 
-  const i = Math.floor(Math.log(b) / Math.log(k));
+  const i = Math.min(sizes.length - 1, Math.max(0, Math.floor(Math.log(b) / Math.log(k))));
   return `${parseFloat((b / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
 }
 

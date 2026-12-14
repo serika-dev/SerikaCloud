@@ -1,89 +1,56 @@
 "use client";
 
-import { Cloud, FileText, Mail, Presentation, Grid3X3 } from "lucide-react";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Cloud, FileText, LayoutGrid, Mail, Presentation } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 
 const apps = [
-  {
-    name: "Cloud",
-    description: "File storage",
-    icon: Cloud,
-    subdomain: "cloud",
-    color: "text-violet-500",
-    bg: "bg-violet-500/10 hover:bg-violet-500/20",
-  },
-  {
-    name: "Write",
-    description: "Documents",
-    icon: FileText,
-    subdomain: "write",
-    color: "text-blue-500",
-    bg: "bg-blue-500/10 hover:bg-blue-500/20",
-  },
-  {
-    name: "Mail",
-    description: "Email",
-    icon: Mail,
-    subdomain: "mail",
-    color: "text-emerald-500",
-    bg: "bg-emerald-500/10 hover:bg-emerald-500/20",
-  },
-  {
-    name: "Present",
-    description: "Slides",
-    icon: Presentation,
-    subdomain: "present",
-    color: "text-orange-500",
-    bg: "bg-orange-500/10 hover:bg-orange-500/20",
-  },
-];
+  { name: "Cloud", description: "Files", icon: Cloud, subdomain: "cloud" },
+  { name: "Docs", description: "Documents", icon: FileText, subdomain: "write" },
+  { name: "Mail", description: "Email", icon: Mail, subdomain: "mail" },
+  { name: "Present", description: "Slides", icon: Presentation, subdomain: "present" },
+] as const;
 
+/** Each app has its own host (cloud/write/mail/present.<domain>); locally, its own path. */
 function getAppUrl(subdomain: string): string {
   if (typeof window === "undefined") return "/";
-  const hostname = window.location.hostname;
-  const protocol = window.location.protocol;
-
-  if (hostname === "localhost" || hostname === "127.0.0.1") {
-    if (subdomain === "cloud") return "/";
-    return `/${subdomain}`;
-  }
+  const { hostname, protocol, port } = window.location;
+  const local = hostname === "localhost" || hostname === "127.0.0.1" || /^\d+\.\d+\.\d+\.\d+$/.test(hostname);
+  if (local) return subdomain === "cloud" ? "/" : `/${subdomain}`;
 
   const parts = hostname.split(".");
-  const baseDomain = parts.length >= 3 ? parts.slice(1).join(".") : hostname;
-  return `${protocol}//${subdomain}.${baseDomain}`;
+  const known = ["cloud", "write", "mail", "present", "www", "app"];
+  const base = parts.length >= 3 && known.includes(parts[0]) ? parts.slice(1).join(".") : hostname;
+  return `${protocol}//${subdomain}.${base}${port ? `:${port}` : ""}`;
 }
 
 export function AppSwitcher({ current }: { current?: string }) {
   return (
     <Popover>
-      <PopoverTrigger className="inline-flex items-center justify-center h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
-        <Grid3X3 className="h-4 w-4" />
+      <PopoverTrigger
+        aria-label="Serika apps"
+        className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.04] hover:text-foreground"
+      >
+        <LayoutGrid className="size-4" />
       </PopoverTrigger>
-      <PopoverContent className="w-56 p-2" align="start" sideOffset={8}>
-        <div className="grid grid-cols-2 gap-1.5">
+      <PopoverContent className="w-64 border-white/10 bg-popover p-2 shadow-2xl shadow-black/60" align="start" sideOffset={8}>
+        <div className="grid grid-cols-2 gap-1">
           {apps.map((app) => {
-            const isActive = current === app.subdomain;
+            const active = current === app.subdomain;
             return (
               <a
                 key={app.subdomain}
                 href={getAppUrl(app.subdomain)}
-                className={`flex flex-col items-center gap-1.5 rounded-lg p-3 transition-all ${
-                  isActive
-                    ? `${app.bg} ring-1 ring-current/10`
-                    : "hover:bg-muted"
-                }`}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex flex-col items-start gap-2 rounded-md p-3 transition-colors",
+                  active ? "bg-primary/10 text-violet" : "text-foreground hover:bg-white/[0.04]",
+                )}
               >
-                <app.icon
-                  className={`h-5 w-5 ${isActive ? app.color : "text-muted-foreground"}`}
-                />
-                <span
-                  className={`text-xs font-semibold ${isActive ? app.color : ""}`}
-                >
-                  {app.name}
+                <app.icon className={cn("size-5", active ? "text-violet" : "text-muted-foreground")} />
+                <span>
+                  <span className="block text-sm font-semibold">{app.name}</span>
+                  <span className="block text-xs text-muted-foreground">{app.description}</span>
                 </span>
               </a>
             );

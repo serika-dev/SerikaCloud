@@ -149,8 +149,7 @@ export function UploadZone({ folderId, onUploadComplete }: UploadZoneProps) {
         onDrop={handleDrop}
         onClick={() => fileInputRef.current?.click()}
         className={`
-          relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed
-          px-6 py-10 text-center cursor-pointer transition-all duration-200
+          relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-6 py-10 text-center cursor-pointer transition-all duration-200
           ${
             isDragging
               ? "border-primary bg-primary/5 scale-[1.02]"
@@ -196,7 +195,7 @@ export function UploadZone({ folderId, onUploadComplete }: UploadZoneProps) {
               }`}
             >
               <FileIcon className={`h-4 w-4 shrink-0 ${
-                upload.status === "error" ? "text-red-400" : "text-muted-foreground"
+                upload.status === "error" ? "text-danger" : "text-muted-foreground"
               }`} />
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-medium truncate flex items-center gap-1">
@@ -223,18 +222,18 @@ export function UploadZone({ folderId, onUploadComplete }: UploadZoneProps) {
                   </span>
                 </div>
                 {upload.status === "error" && upload.error && (
-                  <p className="text-[10px] text-red-400 mt-0.5">{upload.error}</p>
+                  <p className="text-[10px] text-danger mt-0.5">{upload.error}</p>
                 )}
               </div>
               {upload.status === "uploading" && upload.retries === 0 && (
                 <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
               )}
               {upload.status === "uploading" && upload.retries > 0 && (
-                <RotateCcw className="h-3 w-3 animate-spin text-amber-400" />
+                <RotateCcw className="h-3 w-3 animate-spin text-warn" />
               )}
               {upload.status === "error" && (
                 <>
-                  <AlertCircle className="h-3 w-3 text-red-400" />
+                  <AlertCircle className="h-3 w-3 text-danger" />
                   <Button
                     type="button"
                     variant="ghost"

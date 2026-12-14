@@ -104,7 +104,7 @@ function Dropdown({
       </button>
       {open && (
         <div
-          className={`absolute top-full left-0 mt-1 ${width} max-h-64 overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shadow-xl z-50`}
+          className={`absolute top-full left-0 mt-1 ${width} max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 shadow-xl z-50`}
           onClick={() => setOpen(false)}
         >
           {children}
@@ -134,8 +134,8 @@ function ToolbarButton({
       title={title}
       className={`h-7 w-7 inline-flex items-center justify-center rounded-md text-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed
         ${isActive
-          ? "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400"
-          : "hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
+          ? "bg-primary/20 text-violet"
+          : "hover:bg-zinc-800 text-zinc-300"
         }`}
     >
       {children}
@@ -160,8 +160,8 @@ function ColorGrid({
           onClick={() => onSelect(color)}
           className={`h-5 w-5 rounded border transition-all hover:scale-110 ${
             activeColor === color
-              ? "border-blue-500 ring-1 ring-blue-500"
-              : "border-zinc-300 dark:border-zinc-700"
+              ? "border-primary ring-1 ring-primary"
+              : "border-zinc-700"
           }`}
           style={{ backgroundColor: color === "transparent" ? undefined : color }}
           title={color}
@@ -216,7 +216,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
   };
 
   return (
-    <div className="flex items-center gap-0.5 flex-wrap border-b border-zinc-200 dark:border-[#1a1a1a] px-2 py-1 bg-zinc-50/80 dark:bg-[#080808] sticky top-0 z-10">
+    <div className="flex items-center gap-0.5 flex-wrap border-b border-border px-2 py-1 bg-[#080808] sticky top-0 z-10">
       {/* Undo/Redo */}
       <ToolbarButton
         onClick={() => editor.chain().focus().undo().run()}
@@ -238,7 +238,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
       {/* Paragraph style dropdown */}
       <Dropdown
         trigger={
-          <span className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 min-w-[100px] justify-between">
+          <span className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs font-medium hover:bg-zinc-800 min-w-[100px] justify-between">
             {currentHeading?.label || "Normal text"}
             <ChevronDown className="h-3 w-3 opacity-50" />
           </span>
@@ -255,7 +255,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
                 editor.chain().focus().toggleHeading({ level: style.value as 1 | 2 | 3 }).run();
               }
             }}
-            className={`w-full text-left px-3 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
+            className={`w-full text-left px-3 py-1.5 hover:bg-zinc-800 ${
               style.value === 1 ? "text-2xl font-bold" :
               style.value === 2 ? "text-xl font-semibold" :
               style.value === 3 ? "text-lg font-semibold" : "text-sm"
@@ -271,7 +271,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
       {/* Font family dropdown */}
       <Dropdown
         trigger={
-          <span className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 min-w-[90px] justify-between truncate">
+          <span className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs font-medium hover:bg-zinc-800 min-w-[90px] justify-between truncate">
             {currentFontLabel}
             <ChevronDown className="h-3 w-3 opacity-50 shrink-0" />
           </span>
@@ -288,7 +288,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
                 editor.chain().focus().setFontFamily(font.value).run();
               }
             }}
-            className="w-full text-left px-3 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="w-full text-left px-3 py-1.5 text-sm hover:bg-zinc-800"
             style={{ fontFamily: font.value || undefined }}
           >
             {font.label}
@@ -299,7 +299,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
       {/* Font size dropdown */}
       <Dropdown
         trigger={
-          <span className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 min-w-[40px] justify-between">
+          <span className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs font-medium hover:bg-zinc-800 min-w-[40px] justify-between">
             {editor.getAttributes("textStyle").fontSize?.replace("px", "") || "16"}
             <ChevronDown className="h-3 w-3 opacity-50" />
           </span>
@@ -312,7 +312,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
             onClick={() => {
               editor.chain().focus().setMark("textStyle", { fontSize: `${size}px` }).run();
             }}
-            className="w-full text-left px-3 py-1 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="w-full text-left px-3 py-1 text-sm hover:bg-zinc-800"
           >
             {size}
           </button>
@@ -378,7 +378,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
       <Dropdown
         trigger={
           <span
-            className="h-7 w-7 inline-flex items-center justify-center rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="h-7 w-7 inline-flex items-center justify-center rounded-md hover:bg-zinc-800"
             title="Text Color"
           >
             <span className="flex flex-col items-center gap-0">
@@ -404,7 +404,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
           />
           <button
             onClick={() => editor.chain().focus().unsetColor().run()}
-            className="w-full text-left px-3 py-1 text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800 text-muted-foreground"
+            className="w-full text-left px-3 py-1 text-xs hover:bg-zinc-800 text-muted-foreground"
           >
             Reset color
           </button>
@@ -415,7 +415,7 @@ export function EditorToolbar({ editor }: EditorToolbarProps) {
       <Dropdown
         trigger={
           <span
-            className="h-7 w-7 inline-flex items-center justify-center rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="h-7 w-7 inline-flex items-center justify-center rounded-md hover:bg-zinc-800"
             title="Highlight Color"
           >
             <span className="flex flex-col items-center gap-0">

@@ -1,50 +1,53 @@
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
 import { SessionProvider } from "next-auth/react";
-import { Sidebar } from "./sidebar";
-import { useEffect, useState } from "react";
+import { Sidebar, type ShellUser } from "./sidebar";
 
 interface AppShellProps {
   children: React.ReactNode;
+  accountUrl: string;
+  initialUser: Pick<ShellUser, "name" | "email" | "image" | "isAdmin">;
 }
 
-export function AppShell({ children }: AppShellProps) {
-  const [user, setUser] = useState<{
-    name: string;
-    email: string;
-    storageUsed: number;
-    storageLimit: number;
-    isAdmin?: boolean;
-  } | null>(null);
+export function AppShell({ children, accountUrl, initialUser }: AppShellProps) {
+  const [user, setUser] = useState<ShellUser | null>(null);
 
-  const fetchUser = async () => {
+  const fetchUser = useCallback(async () => {
     try {
-      const res = await fetch("/api/user");
-      if (res.ok) {
-        const data = await res.json();
-        setUser(data);
-      }
+      const res = await fetch("/api/user", { cache: "no-store" });
+      if (res.ok) setUser(await res.json());
     } catch (e) {
       console.error("Failed to fetch user", e);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchUser();
+    void fetchUser();
+    // Keep storage usage fresh, but only while the tab is visible.
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") void fetchUser();
+    }, 60_000);
+    const onFocus = () => void fetchUser();
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("serika:storage-changed", onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("serika:storage-changed", onFocus);
+    };
+  }, [fetchUser]);
 
-    // Refresh user data periodically to keep storage info updated
-    const interval = setInterval(fetchUser, 30000);
-    return () => clearInterval(interval);
-  }, []);
+  const shown: ShellUser | null = user
+    ? { ...user, image: initialUser.image }
+    : null;
 
   return (
     <SessionProvider>
-      <div className="flex h-screen overflow-hidden bg-zinc-50 dark:bg-[#050505] text-zinc-950 dark:text-white selection:bg-violet-500/30 dark:selection:bg-[#8b5cf6] selection:text-zinc-900 dark:selection:text-white">
-        <Sidebar user={user} />
-        <main className="flex-1 overflow-auto">
-          <div className="container max-w-7xl mx-auto px-4 md:px-6 py-6 md:py-8">
-            {children}
-          </div>
+      <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+        <Sidebar user={shown} accountUrl={accountUrl} />
+        <main className="flex-1 overflow-auto pt-14 md:pt-0">
+          <div className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-10">{children}</div>
         </main>
       </div>
     </SessionProvider>

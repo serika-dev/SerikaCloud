@@ -1,7 +1,7 @@
 "use client";
 
 import { LayoutGrid, List } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 interface ViewToggleProps {
   view: "grid" | "list";
@@ -9,24 +9,24 @@ interface ViewToggleProps {
 }
 
 export function ViewToggle({ view, onViewChange }: ViewToggleProps) {
+  const item = (value: "grid" | "list", label: string, Icon: typeof List) => (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={view === value}
+      onClick={() => onViewChange(value)}
+      className={cn(
+        "grid size-9 place-items-center transition-colors",
+        view === value ? "bg-white/[0.08] text-foreground" : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      <Icon className="size-4" />
+    </button>
+  );
   return (
-    <div className="flex items-center rounded-lg border bg-muted/50 p-0.5">
-      <Button
-        variant={view === "grid" ? "secondary" : "ghost"}
-        size="icon"
-        className="h-7 w-7"
-        onClick={() => onViewChange("grid")}
-      >
-        <LayoutGrid className="h-3.5 w-3.5" />
-      </Button>
-      <Button
-        variant={view === "list" ? "secondary" : "ghost"}
-        size="icon"
-        className="h-7 w-7"
-        onClick={() => onViewChange("list")}
-      >
-        <List className="h-3.5 w-3.5" />
-      </Button>
+    <div className="flex shrink-0 overflow-hidden rounded-md border border-white/10">
+      {item("grid", "Grid view", LayoutGrid)}
+      {item("list", "List view", List)}
     </div>
   );
 }

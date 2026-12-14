@@ -103,15 +103,15 @@ export function AudioPlayer({ src, name }: AudioPlayerProps) {
 
   return (
     <div className="w-full max-w-3xl mx-auto group">
-      <div className="relative overflow-hidden rounded-xl bg-black/40 border border-white/10 backdrop-blur-xl shadow-xl h-28 flex items-center p-4 pr-6">
+      <div className="relative overflow-hidden rounded-xl bg-white/[0.03] border border-white/[0.08] h-28 flex items-center p-4 pr-6">
         {/* Poster / Side Art */}
-        <div className="h-20 w-20 rounded-lg bg-gradient-to-br from-violet-500/20 to-indigo-500/20 border border-white/5 flex items-center justify-center shrink-0 shadow-lg overflow-hidden relative">
+        <div className="h-20 w-20 rounded-lg bg-primary/10 border border-white/5 flex items-center justify-center shrink-0 shadow-lg overflow-hidden relative">
           {metadata?.picture ? (
             <img src={metadata.picture} alt="Album art" className="h-full w-full object-cover" />
           ) : (
             <>
-              <div className={`absolute inset-0 bg-violet-600/10 transition-opacity duration-1000 ${isPlaying ? 'opacity-100 animate-pulse' : 'opacity-0'}`} />
-              <Music className={`h-8 w-8 text-violet-400/80 transition-transform duration-500 ${isPlaying ? 'scale-110 rotate-12' : 'scale-100'}`} />
+              <div className={`absolute inset-0 bg-primary/10 transition-opacity duration-1000 ${isPlaying ? 'opacity-100 animate-pulse' : 'opacity-0'}`} />
+              <Music className={`h-8 w-8 text-violet/80 transition-transform duration-500 ${isPlaying ? 'scale-110 rotate-12' : 'scale-100'}`} />
             </>
           )}
         </div>
@@ -140,7 +140,7 @@ export function AudioPlayer({ src, name }: AudioPlayerProps) {
           <Button
             variant="secondary"
             size="icon"
-            className="h-12 w-12 bg-white text-black hover:bg-white/90 rounded-full shadow-lg transition-all active:scale-90"
+            className="h-12 w-12 bg-card text-black hover:bg-white/90 rounded-full shadow-lg transition-all active:scale-90"
             onClick={togglePlay}
             disabled={isLoading}
           >
@@ -195,7 +195,7 @@ export function AudioPlayer({ src, name }: AudioPlayerProps) {
             className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
           />
           <div 
-            className="absolute top-0 left-0 h-full bg-gradient-to-r from-violet-500 to-indigo-500 transition-all duration-100"
+            className="absolute top-0 left-0 h-full bg-primary transition-all duration-100"
             style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
           />
           {/* Time Tooltip on hover would go here, but keeping it simple as requested */}

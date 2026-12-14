@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { AlertCircle, KeyRound } from "lucide-react";
 import { Wordmark } from "@/components/brand";
+import { redirect } from "next/navigation";
+import { auth } from "@/lib/auth";
 import { accountsPublicUrl, safeReturnPath } from "@/lib/accounts";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -41,6 +43,10 @@ export default async function LoginPage({
   const returnTo = safeReturnPath(params.callbackUrl);
   const start = (extra = "") => `/api/auth/accounts/start?returnTo=${encodeURIComponent(returnTo)}${extra}`;
   const error = params.error ? ERRORS[params.error] ?? ERRORS.invalid : null;
+
+  // Already signed in (and still valid on accounts): go on.
+  const session = await auth();
+  if (session?.user?.id && !params.error) redirect(returnTo);
 
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-[#050505] px-6 py-10 text-white">

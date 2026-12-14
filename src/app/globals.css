@@ -2,14 +2,21 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* SerikaCloud is dark only: `dark:` utilities always apply (html has class="dark"). */
 @custom-variant dark (&:is(.dark *));
+
+/* ============================================================================
+   DESIGN TOKENS — serika.moe / SerikaMoe brand
+   Near-black surfaces, serika.moe's violet, Outfit, sharp corners. See
+   AGENTS.md → Design for how pages use them.
+   ============================================================================ */
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
-  --font-heading: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -39,84 +46,67 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* SerikaMoe's extra names (components/kit.tsx there). */
+  --color-surface: var(--card);
+  --color-surface-2: hsl(240 3.7% 11%);
+  --color-raised: var(--secondary);
+  --color-line: var(--border);
+  --color-line-strong: hsl(240 3.7% 24%);
+  --color-fg: var(--foreground);
+  --color-faint: hsl(240 5% 46%);
+  --color-violet: #a78bfa;
+  --color-ok: #4ade80;
+  --color-warn: #fbbf24;
+  --color-danger: #f87171;
+
+  --radius-sm: calc(var(--radius) - 1px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 8px);
+  --radius-2xl: calc(var(--radius) + 12px);
+  --radius-3xl: calc(var(--radius) + 16px);
+  --radius-4xl: calc(var(--radius) + 20px);
 }
 
-:root {
-  --background: oklch(0.985 0.002 280);
-  --foreground: oklch(0.145 0.01 280);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0.01 280);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0.01 280);
-  --primary: oklch(0.488 0.243 264.376);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.96 0.01 280);
-  --secondary-foreground: oklch(0.205 0.01 280);
-  --muted: oklch(0.96 0.005 280);
-  --muted-foreground: oklch(0.5 0.02 280);
-  --accent: oklch(0.95 0.02 280);
-  --accent-foreground: oklch(0.205 0.01 280);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.91 0.01 280);
-  --input: oklch(0.91 0.01 280);
-  --ring: oklch(0.488 0.243 264.376);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.6 0.2 280);
-  --chart-3: oklch(0.55 0.15 300);
-  --chart-4: oklch(0.7 0.12 260);
-  --chart-5: oklch(0.45 0.18 290);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.98 0.005 280);
-  --sidebar-foreground: oklch(0.145 0.01 280);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.95 0.02 280);
-  --sidebar-accent-foreground: oklch(0.205 0.01 280);
-  --sidebar-border: oklch(0.91 0.01 280);
-  --sidebar-ring: oklch(0.488 0.243 264.376);
-}
-
+:root,
 .dark {
-  --background: oklch(0.13 0.015 280);
-  --foreground: oklch(0.985 0.005 280);
-  --card: oklch(0.17 0.015 280);
-  --card-foreground: oklch(0.985 0.005 280);
-  --popover: oklch(0.17 0.015 280);
-  --popover-foreground: oklch(0.985 0.005 280);
-  --primary: oklch(0.627 0.243 264.376);
-  --primary-foreground: oklch(0.1 0.01 280);
-  --secondary: oklch(0.22 0.02 280);
-  --secondary-foreground: oklch(0.985 0.005 280);
-  --muted: oklch(0.22 0.015 280);
-  --muted-foreground: oklch(0.65 0.03 280);
-  --accent: oklch(0.25 0.03 280);
-  --accent-foreground: oklch(0.985 0.005 280);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(0.25 0.02 280);
-  --input: oklch(0.25 0.02 280);
-  --ring: oklch(0.627 0.243 264.376);
-  --chart-1: oklch(0.627 0.243 264.376);
-  --chart-2: oklch(0.55 0.2 280);
-  --chart-3: oklch(0.5 0.15 300);
-  --chart-4: oklch(0.6 0.12 260);
-  --chart-5: oklch(0.4 0.18 290);
-  --sidebar: oklch(0.15 0.015 280);
-  --sidebar-foreground: oklch(0.985 0.005 280);
-  --sidebar-primary: oklch(0.627 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.22 0.02 280);
-  --sidebar-accent-foreground: oklch(0.985 0.005 280);
-  --sidebar-border: oklch(0.25 0.02 280);
-  --sidebar-ring: oklch(0.627 0.243 264.376);
+  --background: hsl(0 0% 3.9%);
+  --foreground: hsl(0 0% 98%);
+  --card: hsl(0 0% 6%);
+  --card-foreground: hsl(0 0% 98%);
+  --popover: hsl(240 6% 8%);
+  --popover-foreground: hsl(0 0% 98%);
+  --primary: hsl(263 70% 50%);
+  --primary-foreground: hsl(0 0% 98%);
+  --secondary: hsl(240 3.7% 15.9%);
+  --secondary-foreground: hsl(0 0% 98%);
+  --muted: hsl(240 3.7% 15.9%);
+  --muted-foreground: hsl(240 5% 64.9%);
+  --accent: hsl(240 3.7% 15.9%);
+  --accent-foreground: hsl(0 0% 98%);
+  --destructive: hsl(0 72% 51%);
+  --border: hsl(240 3.7% 15.9%);
+  --input: hsl(240 3.7% 15.9%);
+  --ring: hsl(263 70% 50%);
+  --chart-1: hsl(263 70% 60%);
+  --chart-2: hsl(160 60% 45%);
+  --chart-3: hsl(30 80% 55%);
+  --chart-4: hsl(220 70% 55%);
+  --chart-5: hsl(340 75% 55%);
+  --radius: 0.375rem;
+  --sidebar: hsl(0 0% 5%);
+  --sidebar-foreground: hsl(0 0% 98%);
+  --sidebar-primary: hsl(263 70% 50%);
+  --sidebar-primary-foreground: hsl(0 0% 98%);
+  --sidebar-accent: hsl(240 3.7% 15.9%);
+  --sidebar-accent-foreground: hsl(0 0% 98%);
+  --sidebar-border: hsl(240 3.7% 13%);
+  --sidebar-ring: hsl(263 70% 50%);
+  color-scheme: dark;
 }
 
+/* In the base layer: unlayered, it would beat every border-colour utility. */
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -128,7 +118,27 @@
     @apply font-sans;
     scroll-behavior: smooth;
   }
+  ::selection {
+    background: hsl(263 70% 50% / 0.45);
+    color: #fff;
+  }
 }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+.animate-rise {
+  animation: rise 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise { animation: none; }
+}
+
+.scrollbar-none { scrollbar-width: none; }
+.scrollbar-none::-webkit-scrollbar { display: none; }
 
 /* TipTap Editor Styles */
 .tiptap {

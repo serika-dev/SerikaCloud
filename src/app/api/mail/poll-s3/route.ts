@@ -108,11 +108,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // S3 receiving is optional (mail can also arrive by webhook): nothing to poll.
   if (!BUCKET_NAME) {
-    return NextResponse.json(
-      { error: "SES_S3_BUCKET_NAME not configured" },
-      { status: 500 }
-    );
+    return NextResponse.json({ configured: false, processed: 0 });
   }
 
   // Any signed-in user may trigger a poll (the mail client does), but only

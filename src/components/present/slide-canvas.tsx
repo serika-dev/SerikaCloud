@@ -217,7 +217,7 @@ export function SlideCanvas({
           >
             {/* Selection border */}
             {isSelected && (
-              <div className="absolute inset-0 border-2 border-blue-500 pointer-events-none z-10" />
+              <div className="absolute inset-0 border-2 border-primary pointer-events-none z-10" />
             )}
 
             {/* Resize handles */}
@@ -241,7 +241,7 @@ export function SlideCanvas({
                     return (
                       <div
                         key={handle}
-                        className="absolute z-20 h-2 w-2 rounded-full bg-white border-2 border-blue-500"
+                        className="absolute z-20 h-2 w-2 rounded-full bg-card border-2 border-primary"
                         style={{ ...pos, cursor: HANDLE_CURSORS[handle] }}
                         onMouseDown={(e) => handleResizeMouseDown(e, el, handle)}
                       />

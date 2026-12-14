@@ -216,7 +216,7 @@ export function UserManagement() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Search by name or email..."
             value={search}
@@ -224,17 +224,15 @@ export function UserManagement() {
               setSearch(e.target.value);
               setPagination((p) => ({ ...p, page: 1 }));
             }}
-            className="pl-10 bg-white dark:bg-[#0a0a0a] border-zinc-200 dark:border-[#1a1a1a]"
+            className="pl-10 bg-card border-border"
           />
         </div>
         <DropdownMenu>
-          <DropdownMenuTrigger>
-            <Button variant="outline" className="gap-2">
+          <DropdownMenuTrigger render={<Button variant="outline" className="gap-2" />}>
               <Filter className="h-4 w-4" />
               {linkedFilter === null && "All users"}
               {linkedFilter === "true" && "Signed in with Serika"}
               {linkedFilter === "false" && "Not signed in yet"}
-            </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={() => setLinkedFilter(null)}>
@@ -250,30 +248,30 @@ export function UserManagement() {
         </DropdownMenu>
       </div>
 
-      <div className="bg-white dark:bg-[#0a0a0a] border border-zinc-200 dark:border-[#1a1a1a] rounded-lg overflow-hidden">
+      <div className="bg-card border border-border rounded-lg overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-zinc-50 dark:bg-[#111] border-b border-zinc-200 dark:border-[#1a1a1a]">
-                <th className="px-4 py-3 text-left font-semibold text-zinc-600 dark:text-zinc-400 w-8"></th>
-                <th className="px-4 py-3 text-left font-semibold text-zinc-600 dark:text-zinc-400">User</th>
-                <th className="px-4 py-3 text-left font-semibold text-zinc-600 dark:text-zinc-400">Status</th>
-                <th className="px-4 py-3 text-left font-semibold text-zinc-600 dark:text-zinc-400">Resources</th>
-                <th className="px-4 py-3 text-left font-semibold text-zinc-600 dark:text-zinc-400">Joined</th>
-                <th className="px-4 py-3 text-right font-semibold text-zinc-600 dark:text-zinc-400"><span className="sr-only">Actions</span></th>
+              <tr className="bg-white/[0.04] border-b border-border">
+                <th className="px-4 py-3 text-left font-semibold text-muted-foreground w-8"></th>
+                <th className="px-4 py-3 text-left font-semibold text-muted-foreground">User</th>
+                <th className="px-4 py-3 text-left font-semibold text-muted-foreground">Status</th>
+                <th className="px-4 py-3 text-left font-semibold text-muted-foreground">Resources</th>
+                <th className="px-4 py-3 text-left font-semibold text-muted-foreground">Joined</th>
+                <th className="px-4 py-3 text-right font-semibold text-muted-foreground"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-zinc-500">
+                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                     <RefreshCw className="h-5 w-5 animate-spin mx-auto mb-2" />
                     Loading users...
                   </td>
                 </tr>
               ) : users.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-zinc-500">
+                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                     No users found.
                   </td>
                 </tr>
@@ -281,31 +279,31 @@ export function UserManagement() {
                 users.map((user) => (
                   <Fragment key={user.id}>
                     <tr
-                      className="border-b border-zinc-100 dark:border-[#1a1a1a] last:border-0 hover:bg-zinc-50 dark:hover:bg-[#111] cursor-pointer"
+                      className="border-b border-border last:border-0 hover:bg-white/[0.04] cursor-pointer"
                       onClick={() => toggleExpanded(user.id)}
                     >
                       <td className="px-4 py-3">
                         <Button variant="ghost" size="icon" className="h-6 w-6">
                           {expandedUsers.has(user.id) ? (
-                            <ChevronUp className="h-4 w-4 text-zinc-400" />
+                            <ChevronUp className="h-4 w-4 text-muted-foreground" />
                           ) : (
-                            <ChevronDown className="h-4 w-4 text-zinc-400" />
+                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
                           )}
                         </Button>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
-                          <div className="h-8 w-8 rounded-full bg-violet-100 dark:bg-violet-900/30 flex items-center justify-center">
-                            <User className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+                          <div className="h-8 w-8 rounded-full bg-primary/15 flex items-center justify-center">
+                            <User className="h-4 w-4 text-violet" />
                           </div>
                           <div>
-                            <div className="font-medium text-zinc-900 dark:text-white flex items-center gap-2">
+                            <div className="font-medium text-white flex items-center gap-2">
                               {user.name}
                               {user.isAdmin && (
-                                <Crown className="h-3 w-3 text-amber-500" />
+                                <Crown className="h-3 w-3 text-warn" />
                               )}
                             </div>
-                            <div className="text-zinc-500 dark:text-zinc-400 text-xs">{user.email}</div>
+                            <div className="text-muted-foreground text-xs">{user.email}</div>
                           </div>
                         </div>
                       </td>
@@ -317,25 +315,25 @@ export function UserManagement() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-2 text-xs">
-                          <span className="flex items-center gap-1 text-zinc-500">
+                          <span className="flex items-center gap-1 text-muted-foreground">
                             <HardDrive className="h-3 w-3" />
                             {formatBytes(user.storageUsed)}
                           </span>
-                          <span className="flex items-center gap-1 text-zinc-500">
+                          <span className="flex items-center gap-1 text-muted-foreground">
                             <FileText className="h-3 w-3" />
                             {user._count.files}
                           </span>
-                          <span className="flex items-center gap-1 text-zinc-500">
+                          <span className="flex items-center gap-1 text-muted-foreground">
                             <Presentation className="h-3 w-3" />
                             {user._count.presentations}
                           </span>
-                          <span className="flex items-center gap-1 text-zinc-500">
+                          <span className="flex items-center gap-1 text-muted-foreground">
                             <Mailbox className="h-3 w-3" />
                             {user._count.mailboxes}
                           </span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-zinc-500 dark:text-zinc-400">
+                      <td className="px-4 py-3 text-muted-foreground">
                         {formatDistanceToNow(new Date(user.createdAt), { addSuffix: true })}
                       </td>
                       <td className="px-4 py-3 text-right">
@@ -344,61 +342,61 @@ export function UserManagement() {
                       </td>
                     </tr>
                     {expandedUsers.has(user.id) && (
-                      <tr className="bg-zinc-50/50 dark:bg-[#0d0d0d] border-b border-zinc-100 dark:border-[#1a1a1a]">
+                      <tr className="bg-white/[0.02] border-b border-border">
                         <td colSpan={6} className="px-4 py-4">
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div className="space-y-3">
-                              <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                                 User Details
                               </h4>
                               <div className="space-y-1 text-xs">
                                 <div className="flex justify-between">
-                                  <span className="text-zinc-500">User ID:</span>
-                                  <span className="font-mono text-zinc-700 dark:text-zinc-300">{user.id.slice(0, 8)}...</span>
+                                  <span className="text-muted-foreground">User ID:</span>
+                                  <span className="font-mono text-muted-foreground">{user.id.slice(0, 8)}...</span>
                                 </div>
                                 <div className="flex justify-between">
-                                  <span className="text-zinc-500">Storage Limit:</span>
-                                  <span className="text-zinc-700 dark:text-zinc-300">{formatBytes(user.storageLimit)}</span>
+                                  <span className="text-muted-foreground">Storage Limit:</span>
+                                  <span className="text-muted-foreground">{formatBytes(user.storageLimit)}</span>
                                 </div>
                                 <div className="flex justify-between">
-                                  <span className="text-zinc-500">Last Updated:</span>
-                                  <span className="text-zinc-700 dark:text-zinc-300">
+                                  <span className="text-muted-foreground">Last Updated:</span>
+                                  <span className="text-muted-foreground">
                                     {formatDistanceToNow(new Date(user.updatedAt), { addSuffix: true })}
                                   </span>
                                 </div>
                                 <div className="flex justify-between">
-                                  <span className="text-zinc-500">Organizations:</span>
-                                  <span className="text-zinc-700 dark:text-zinc-300">{user._count.orgMemberships}</span>
+                                  <span className="text-muted-foreground">Organizations:</span>
+                                  <span className="text-muted-foreground">{user._count.orgMemberships}</span>
                                 </div>
                               </div>
                             </div>
 
                             <div className="space-y-3">
-                              <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                                 Resources Breakdown
                               </h4>
                               <div className="grid grid-cols-2 gap-2">
-                                <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                                <div className="flex items-center gap-2 text-xs text-muted-foreground">
                                   <FolderOpen className="h-3 w-3" />
                                   <span>{user._count.folders} folders</span>
                                 </div>
-                                <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                                <div className="flex items-center gap-2 text-xs text-muted-foreground">
                                   <FileText className="h-3 w-3" />
                                   <span>{user._count.files} files</span>
                                 </div>
-                                <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                                <div className="flex items-center gap-2 text-xs text-muted-foreground">
                                   <FileCode className="h-3 w-3" />
                                   <span>{user._count.documents} documents</span>
                                 </div>
-                                <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                                <div className="flex items-center gap-2 text-xs text-muted-foreground">
                                   <Presentation className="h-3 w-3" />
                                   <span>{user._count.presentations} presentations</span>
                                 </div>
-                                <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                                <div className="flex items-center gap-2 text-xs text-muted-foreground">
                                   <Mailbox className="h-3 w-3" />
                                   <span>{user._count.mailboxes} mailboxes</span>
                                 </div>
-                                <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                                <div className="flex items-center gap-2 text-xs text-muted-foreground">
                                   <Building2 className="h-3 w-3" />
                                   <span>{user._count.orgMemberships} orgs</span>
                                 </div>
@@ -406,17 +404,17 @@ export function UserManagement() {
                             </div>
 
                             <div className="space-y-3">
-                              <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                                 Storage Management
                               </h4>
                               <div className="space-y-2">
                                 <div className="flex justify-between text-xs">
-                                  <span className="text-zinc-500">Current Limit:</span>
-                                  <span className="font-medium text-zinc-700 dark:text-zinc-300">{formatBytes(user.storageLimit)}</span>
+                                  <span className="text-muted-foreground">Current Limit:</span>
+                                  <span className="font-medium text-muted-foreground">{formatBytes(user.storageLimit)}</span>
                                 </div>
                                 <div className="flex justify-between text-xs">
-                                  <span className="text-zinc-500">Used:</span>
-                                  <span className="font-medium text-zinc-700 dark:text-zinc-300">{formatBytes(user.storageUsed)}</span>
+                                  <span className="text-muted-foreground">Used:</span>
+                                  <span className="font-medium text-muted-foreground">{formatBytes(user.storageUsed)}</span>
                                 </div>
                                 <div className="flex flex-wrap gap-1 pt-1">
                                   {[
@@ -430,7 +428,7 @@ export function UserManagement() {
                                       key={option.label}
                                       size="sm"
                                       variant="outline"
-                                      className="h-7 px-2 text-xs text-emerald-600 border-emerald-500/20 hover:bg-emerald-500/10"
+                                      className="h-7 px-2 text-xs text-violet border-primary/20 hover:bg-primary/10"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         handleIncreaseStorage(user, option.bytes);
@@ -446,7 +444,7 @@ export function UserManagement() {
                             </div>
 
                             <div className="space-y-3">
-                              <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                                 Admin Actions
                               </h4>
                               <div className="flex flex-wrap gap-2">
@@ -455,8 +453,8 @@ export function UserManagement() {
                                   variant="outline"
                                   className={`h-8 gap-1 text-xs ${
                                     user.isAdmin
-                                      ? "text-amber-600 border-amber-500/20 hover:bg-amber-500/10"
-                                      : "text-violet-600 border-violet-500/20 hover:bg-violet-500/10"
+                                      ? "text-warn border-amber-500/20 hover:bg-amber-500/10"
+                                      : "text-violet border-primary/20 hover:bg-primary/10"
                                   }`}
                                   onClick={(e) => {
                                     e.stopPropagation();
@@ -476,7 +474,7 @@ export function UserManagement() {
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  className="h-8 gap-1 text-xs text-blue-600 border-blue-500/20 hover:bg-blue-500/10"
+                                  className="h-8 gap-1 text-xs text-violet border-primary/20 hover:bg-primary/10"
                                   onClick={(e) => e.stopPropagation()}
                                   disabled={actionLoading === user.id}
                                 >
@@ -487,7 +485,7 @@ export function UserManagement() {
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  className="h-8 gap-1 text-xs text-red-600 border-red-500/20 hover:bg-red-500/10"
+                                  className="h-8 gap-1 text-xs text-danger border-red-500/20 hover:bg-red-500/10"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setUserToDelete(user);
@@ -512,8 +510,8 @@ export function UserManagement() {
         </div>
 
         {pagination.totalPages > 1 && (
-          <div className="flex items-center justify-between px-4 py-3 border-t border-zinc-200 dark:border-[#1a1a1a]">
-            <div className="text-sm text-zinc-500">
+          <div className="flex items-center justify-between px-4 py-3 border-t border-border">
+            <div className="text-sm text-muted-foreground">
               Showing {(pagination.page - 1) * pagination.perPage + 1} -{" "}
               {Math.min(pagination.page * pagination.perPage, pagination.total)} of{" "}
               {pagination.total} users
@@ -527,7 +525,7 @@ export function UserManagement() {
               >
                 <ChevronLeft className="h-4 w-4" />
               </Button>
-              <span className="text-sm text-zinc-600 dark:text-zinc-400">
+              <span className="text-sm text-muted-foreground">
                 Page {pagination.page} of {pagination.totalPages}
               </span>
               <Button

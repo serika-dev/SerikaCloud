@@ -81,9 +81,9 @@ type Tab = "overview" | "members" | "domains" | "groups" | "mailboxes";
 
 const ROLE_ICONS = { OWNER: Crown, ADMIN: Shield, MEMBER: User };
 const ROLE_COLORS = {
-  OWNER: "text-amber-500",
-  ADMIN: "text-purple-500",
-  MEMBER: "text-zinc-400",
+  OWNER: "text-warn",
+  ADMIN: "text-violet",
+  MEMBER: "text-muted-foreground",
 };
 
 export function OrgAdmin({ orgId, onBack }: OrgAdminProps) {
@@ -111,7 +111,7 @@ export function OrgAdmin({ orgId, onBack }: OrgAdminProps) {
   if (loading || !org) {
     return (
       <div className="flex-1 flex items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-purple-500" />
+        <Loader2 className="h-6 w-6 animate-spin text-violet" />
       </div>
     );
   }
@@ -129,11 +129,11 @@ export function OrgAdmin({ orgId, onBack }: OrgAdminProps) {
   return (
     <div className="flex-1 flex flex-col min-w-0">
       {/* Header */}
-      <div className="flex items-center gap-3 px-6 py-4 border-b border-zinc-200 dark:border-[#1a1a1a]">
+      <div className="flex items-center gap-3 px-6 py-4 border-b border-border">
         <Button variant="ghost" size="icon-sm" onClick={onBack}>
           <ChevronLeft className="h-4 w-4" />
         </Button>
-        <Building2 className="h-5 w-5 text-purple-500" />
+        <Building2 className="h-5 w-5 text-violet" />
         <div className="flex-1 min-w-0">
           <h2 className="text-lg font-bold truncate">{org.name}</h2>
           <p className="text-xs text-muted-foreground">{org.slug} &middot; {org.members.length} members</p>
@@ -141,7 +141,7 @@ export function OrgAdmin({ orgId, onBack }: OrgAdminProps) {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1 px-4 py-2 border-b border-zinc-100 dark:border-[#111] overflow-x-auto">
+      <div className="flex items-center gap-1 px-4 py-2 border-b border-[#111] overflow-x-auto">
         {tabs.map((t) => {
           const Icon = t.icon;
           return (
@@ -150,14 +150,14 @@ export function OrgAdmin({ orgId, onBack }: OrgAdminProps) {
               onClick={() => setTab(t.id)}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                 tab === t.id
-                  ? "bg-purple-100 dark:bg-purple-500/10 text-purple-700 dark:text-purple-400"
-                  : "text-muted-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                  ? "bg-primary/10 text-violet"
+                  : "text-muted-foreground hover:bg-zinc-800"
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
               {t.label}
               {t.count !== undefined && (
-                <span className="ml-1 text-[10px] bg-zinc-200 dark:bg-zinc-700 px-1.5 rounded-full">
+                <span className="ml-1 text-xs text-muted-foreground tabular-nums">
                   {t.count}
                 </span>
               )}
@@ -202,7 +202,7 @@ function OverviewTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin: 
     <div className="space-y-6">
       <section>
         <h3 className="text-sm font-bold mb-3">Organization Details</h3>
-        <div className="rounded-xl border border-zinc-200 dark:border-[#1a1a1a] bg-zinc-50 dark:bg-[#0d0d0d] p-4 space-y-4">
+        <div className="rounded-xl border border-border bg-white/[0.02] p-4 space-y-4">
           <div>
             <label className="text-xs font-medium text-muted-foreground mb-1 block">Name</label>
             <Input value={name} onChange={(e) => setName(e.target.value)} disabled={!isAdmin} className="h-9" />
@@ -216,7 +216,7 @@ function OverviewTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin: 
             <Input value={desc} onChange={(e) => setDesc(e.target.value)} disabled={!isAdmin} placeholder="What does this organization do?" className="h-9" />
           </div>
           {isAdmin && (
-            <Button onClick={save} disabled={saving} size="sm" className="bg-purple-600 hover:bg-purple-700 text-white">
+            <Button onClick={save} disabled={saving} size="sm" className="bg-primary hover:bg-primary/90 text-white">
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
               Save Changes
             </Button>
@@ -233,7 +233,7 @@ function OverviewTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin: 
             { label: "Groups", value: org.groups.length, icon: Users },
             { label: "Tickets", value: org._count.tickets, icon: AlertTriangle },
           ].map((s) => (
-            <div key={s.label} className="rounded-xl border border-zinc-200 dark:border-[#1a1a1a] bg-zinc-50 dark:bg-[#0d0d0d] p-3 text-center">
+            <div key={s.label} className="rounded-xl border border-border bg-white/[0.02] p-3 text-center">
               <s.icon className="h-4 w-4 mx-auto mb-1 text-muted-foreground" />
               <p className="text-xl font-bold">{s.value}</p>
               <p className="text-[10px] text-muted-foreground">{s.label}</p>
@@ -312,12 +312,12 @@ function MembersTab({ org, isAdmin, myRole, onRefresh }: { org: Organization; is
             <select
               value={inviteRole}
               onChange={(e) => setInviteRole(e.target.value as any)}
-              className="h-9 rounded-lg border border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] text-sm px-2"
+              className="h-9 rounded-lg border border-border bg-white/[0.04] text-sm px-2"
             >
               <option value="MEMBER">Member</option>
               {myRole === "OWNER" && <option value="ADMIN">Admin</option>}
             </select>
-            <Button onClick={sendInvite} disabled={inviting} size="sm" className="gap-1.5 bg-purple-600 hover:bg-purple-700 text-white h-9">
+            <Button onClick={sendInvite} disabled={inviting} size="sm" className="gap-1.5 bg-primary hover:bg-primary/90 text-white h-9">
               {inviting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />}
               Invite
             </Button>
@@ -331,12 +331,12 @@ function MembersTab({ org, isAdmin, myRole, onRefresh }: { org: Organization; is
           <h3 className="text-sm font-bold mb-2">Pending Invites</h3>
           <div className="space-y-1.5">
             {invites.map((invite) => (
-              <div key={invite.id} className="flex items-center justify-between rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 px-3 py-2">
+              <div key={invite.id} className="flex items-center justify-between rounded-lg border border-dashed border-zinc-700 px-3 py-2">
                 <div>
                   <span className="text-sm font-mono">{invite.email}</span>
-                  <span className="text-[10px] ml-2 px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-muted-foreground">{invite.role}</span>
+                  <span className="text-[10px] ml-2 px-1.5 py-0.5 rounded bg-zinc-800 text-muted-foreground">{invite.role}</span>
                 </div>
-                <Button variant="ghost" size="icon-sm" onClick={() => revokeInvite(invite.id)} className="text-red-500 hover:text-red-400 hover:bg-red-500/10">
+                <Button variant="ghost" size="icon-sm" onClick={() => revokeInvite(invite.id)} className="text-danger hover:text-danger hover:bg-red-500/10">
                   <X className="h-3.5 w-3.5" />
                 </Button>
               </div>
@@ -352,8 +352,8 @@ function MembersTab({ org, isAdmin, myRole, onRefresh }: { org: Organization; is
           {org.members.map((m) => {
             const RoleIcon = ROLE_ICONS[m.role];
             return (
-              <div key={m.id} className="flex items-center gap-3 rounded-lg border border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] px-4 py-3">
-                <div className="h-9 w-9 rounded-full bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center text-purple-600 dark:text-purple-400 font-bold text-sm shrink-0">
+              <div key={m.id} className="flex items-center gap-3 rounded-lg border border-border bg-white/[0.04] px-4 py-3">
+                <div className="h-9 w-9 rounded-full bg-primary/15 flex items-center justify-center text-violet font-bold text-sm shrink-0">
                   {m.user.name?.[0]?.toUpperCase() || "?"}
                 </div>
                 <div className="flex-1 min-w-0">
@@ -363,10 +363,10 @@ function MembersTab({ org, isAdmin, myRole, onRefresh }: { org: Organization; is
                     <span className="text-[10px] text-muted-foreground">{m.role}</span>
                   </div>
                   <p className="text-xs text-muted-foreground truncate">{m.user.email}</p>
-                  {m.title && <p className="text-[10px] text-purple-500">{m.title}</p>}
+                  {m.title && <p className="text-[10px] text-violet">{m.title}</p>}
                 </div>
                 {isAdmin && m.role !== "OWNER" && (
-                  <Button variant="ghost" size="icon-sm" onClick={() => removeMember(m.id)} className="text-red-500/60 hover:text-red-500 hover:bg-red-500/10">
+                  <Button variant="ghost" size="icon-sm" onClick={() => removeMember(m.id)} className="text-danger/60 hover:text-danger hover:bg-red-500/10">
                     <X className="h-3.5 w-3.5" />
                   </Button>
                 )}
@@ -437,11 +437,11 @@ function DomainsTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin: b
 
   const statusIcon = (status: string) => {
     switch (status) {
-      case "ACTIVE": return <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />;
-      case "VERIFIED": return <Check className="h-3.5 w-3.5 text-blue-500" />;
-      case "PENDING": return <Clock className="h-3.5 w-3.5 text-amber-500" />;
-      case "FAILED": return <XCircle className="h-3.5 w-3.5 text-red-500" />;
-      default: return <Clock className="h-3.5 w-3.5 text-zinc-400" />;
+      case "ACTIVE": return <CheckCircle2 className="h-3.5 w-3.5 text-violet" />;
+      case "VERIFIED": return <Check className="h-3.5 w-3.5 text-violet" />;
+      case "PENDING": return <Clock className="h-3.5 w-3.5 text-warn" />;
+      case "FAILED": return <XCircle className="h-3.5 w-3.5 text-danger" />;
+      default: return <Clock className="h-3.5 w-3.5 text-muted-foreground" />;
     }
   };
 
@@ -461,7 +461,7 @@ function DomainsTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin: b
               className="h-9 flex-1 font-mono"
               onKeyDown={(e) => { if (e.key === "Enter") addDomain(); }}
             />
-            <Button onClick={addDomain} disabled={adding} size="sm" className="gap-1.5 bg-purple-600 hover:bg-purple-700 text-white h-9">
+            <Button onClick={addDomain} disabled={adding} size="sm" className="gap-1.5 bg-primary hover:bg-primary/90 text-white h-9">
               {adding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
               Add Domain
             </Button>
@@ -472,30 +472,29 @@ function DomainsTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin: b
       <section>
         <h3 className="text-sm font-bold mb-3">Domains ({org.domains.length})</h3>
         {org.domains.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 p-6 text-center">
+          <div className="rounded-lg border border-dashed border-zinc-700 p-6 text-center">
             <Globe className="h-8 w-8 mx-auto mb-2 text-muted-foreground/30" />
             <p className="text-xs text-muted-foreground">No custom domains yet</p>
           </div>
         ) : (
           <div className="space-y-3">
             {org.domains.map((d) => (
-              <div key={d.id} className="rounded-xl border border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] overflow-hidden">
+              <div key={d.id} className="rounded-xl border border-border bg-white/[0.04] overflow-hidden">
                 <div className="flex items-center justify-between px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     {statusIcon(d.status)}
                     <span className="text-sm font-mono font-semibold">{d.domain}</span>
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
-                      d.status === "ACTIVE" ? "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600" :
-                      d.status === "VERIFIED" ? "bg-blue-100 dark:bg-blue-900/30 text-blue-600" :
-                      "bg-amber-100 dark:bg-amber-900/30 text-amber-600"
-                    }`}>{d.status}</span>
+                    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <span className={`size-1.5 rounded-full ${d.status === "ACTIVE" || d.status === "VERIFIED" ? "bg-ok" : d.status === "FAILED" ? "bg-danger" : "bg-warn"}`} />
+                      {d.status.charAt(0) + d.status.slice(1).toLowerCase()}
+                    </span>
                   </div>
                   <div className="flex items-center gap-1">
                     <Button
                       variant="ghost" size="icon-sm"
                       onClick={() => verifyDomain(d.id)}
                       disabled={verifying === d.id}
-                      className="text-purple-500"
+                      className="text-violet"
                     >
                       {verifying === d.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                     </Button>
@@ -506,7 +505,7 @@ function DomainsTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin: b
                       <Settings className="h-3.5 w-3.5" />
                     </Button>
                     {isAdmin && (
-                      <Button variant="ghost" size="icon-sm" onClick={() => removeDomain(d.id)} className="text-red-500/60 hover:text-red-500">
+                      <Button variant="ghost" size="icon-sm" onClick={() => removeDomain(d.id)} className="text-danger/60 hover:text-danger">
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     )}
@@ -514,14 +513,14 @@ function DomainsTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin: b
                 </div>
 
                 {/* DNS verification status */}
-                <div className="flex items-center gap-3 px-4 py-2 border-t border-zinc-100 dark:border-[#1a1a1a] bg-zinc-50/50 dark:bg-[#0a0a0a]/50">
+                <div className="flex items-center gap-3 px-4 py-2 border-t border-border bg-[#0a0a0a]/50">
                   {[
                     { label: "MX", ok: d.mxVerified },
                     { label: "SPF", ok: d.spfVerified },
                     { label: "DKIM", ok: d.dkimVerified },
                     { label: "DMARC", ok: d.dmarcVerified },
                   ].map((check) => (
-                    <span key={check.label} className={`text-[10px] font-medium flex items-center gap-1 ${check.ok ? "text-emerald-500" : "text-zinc-400"}`}>
+                    <span key={check.label} className={`text-[10px] font-medium flex items-center gap-1 ${check.ok ? "text-violet" : "text-muted-foreground"}`}>
                       {check.ok ? <Check className="h-2.5 w-2.5" /> : <X className="h-2.5 w-2.5" />}
                       {check.label}
                     </span>
@@ -530,12 +529,12 @@ function DomainsTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin: b
 
                 {/* DNS records */}
                 {showDnsFor === d.id && dnsRecords && (
-                  <div className="border-t border-zinc-100 dark:border-[#1a1a1a] p-4 space-y-3">
+                  <div className="border-t border-border p-4 space-y-3">
                     <p className="text-xs font-bold text-muted-foreground">Required DNS Records</p>
                     {dnsRecords.map((rec, i) => (
-                      <div key={i} className="rounded-lg bg-zinc-100 dark:bg-[#0a0a0a] p-3 space-y-1">
+                      <div key={i} className="rounded-lg bg-card p-3 space-y-1">
                         <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-bold text-purple-500">{rec.type} Record</span>
+                          <span className="text-[10px] font-bold text-violet">{rec.type} Record</span>
                           <button
                             onClick={() => { navigator.clipboard.writeText(rec.value); toast.success("Copied!"); }}
                             className="text-muted-foreground hover:text-foreground"
@@ -603,7 +602,7 @@ function GroupsTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin: bo
           <div className="space-y-2">
             <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Group name (e.g. Engineering)" className="h-9" />
             <Input value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder="Description (optional)" className="h-9" />
-            <Button onClick={createGroup} disabled={creating || !newName.trim()} size="sm" className="gap-1.5 bg-purple-600 hover:bg-purple-700 text-white">
+            <Button onClick={createGroup} disabled={creating || !newName.trim()} size="sm" className="gap-1.5 bg-primary hover:bg-primary/90 text-white">
               {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
               Create Group
             </Button>
@@ -614,14 +613,14 @@ function GroupsTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin: bo
       <section>
         <h3 className="text-sm font-bold mb-3">Groups ({org.groups.length})</h3>
         {org.groups.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 p-6 text-center">
+          <div className="rounded-lg border border-dashed border-zinc-700 p-6 text-center">
             <Users className="h-8 w-8 mx-auto mb-2 text-muted-foreground/30" />
             <p className="text-xs text-muted-foreground">No groups yet</p>
           </div>
         ) : (
           <div className="space-y-2">
             {org.groups.map((g) => (
-              <div key={g.id} className="rounded-xl border border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] px-4 py-3">
+              <div key={g.id} className="rounded-xl border border-border bg-white/[0.04] px-4 py-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <div className="h-8 w-8 rounded-lg flex items-center justify-center text-white text-xs font-bold" style={{ backgroundColor: g.color }}>
@@ -631,12 +630,12 @@ function GroupsTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin: bo
                       <p className="text-sm font-semibold">{g.name}</p>
                       <p className="text-[10px] text-muted-foreground">
                         {g._count.members} members
-                        {g.mailbox && <span className="ml-1 text-purple-500"> &middot; {g.mailbox.address}</span>}
+                        {g.mailbox && <span className="ml-1 text-violet"> &middot; {g.mailbox.address}</span>}
                       </p>
                     </div>
                   </div>
                   {isAdmin && (
-                    <Button variant="ghost" size="icon-sm" onClick={() => deleteGroup(g.id)} className="text-red-500/60 hover:text-red-500">
+                    <Button variant="ghost" size="icon-sm" onClick={() => deleteGroup(g.id)} className="text-danger/60 hover:text-danger">
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   )}
@@ -646,11 +645,9 @@ function GroupsTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin: bo
                 )}
                 {g.members.length > 0 && (
                   <div className="flex items-center gap-1 mt-2 pl-[42px] flex-wrap">
-                    {g.members.slice(0, 8).map((m) => (
-                      <span key={m.id} className="text-[10px] px-1.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-muted-foreground">
-                        {m.user.name}
-                      </span>
-                    ))}
+                    <span className="text-xs text-muted-foreground">
+                      {g.members.slice(0, 8).map((m) => m.user.name).join(", ")}
+                    </span>
                     {g.members.length > 8 && (
                       <span className="text-[10px] text-muted-foreground">+{g.members.length - 8} more</span>
                     )}
@@ -740,7 +737,7 @@ function MailboxesTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin:
           <h3 className="text-sm font-bold mb-2">Transfer Personal Mailbox</h3>
           <p className="text-xs text-muted-foreground mb-3">
             Allow individual users (without org memberships) to transfer their personal mailbox or alias to this organization.
-            <span className="text-amber-500 block mt-1">
+            <span className="text-warn block mt-1">
               Note: Org members cannot transfer their mailboxes — this feature is only for individual users.
             </span>
           </p>
@@ -752,7 +749,7 @@ function MailboxesTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin:
               className="h-9 font-mono"
             />
             {transferError && (
-              <p className="text-xs text-red-500">{transferError}</p>
+              <p className="text-xs text-danger">{transferError}</p>
             )}
             <Button
               onClick={transferMailbox}
@@ -768,7 +765,7 @@ function MailboxesTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin:
         </section>
       )}
 
-      {isAdmin && <Separator className="bg-zinc-200 dark:bg-[#1a1a1a]" />}
+      {isAdmin && <Separator className="bg-[#1a1a1a]" />}
 
       {/* Create Group Mailbox */}
       {isAdmin && (
@@ -793,7 +790,7 @@ function MailboxesTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin:
             <select
               value={groupId}
               onChange={(e) => setGroupId(e.target.value)}
-              className="w-full h-9 rounded-lg border border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] text-sm px-2"
+              className="w-full h-9 rounded-lg border border-border bg-white/[0.04] text-sm px-2"
             >
               <option value="">No group (org-wide catch-all)</option>
               {org.groups.map((g) => (
@@ -802,7 +799,7 @@ function MailboxesTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin:
                 </option>
               ))}
             </select>
-            <Button onClick={createMailbox} disabled={creating || !address.trim()} size="sm" className="gap-1.5 bg-purple-600 hover:bg-purple-700 text-white">
+            <Button onClick={createMailbox} disabled={creating || !address.trim()} size="sm" className="gap-1.5 bg-primary hover:bg-primary/90 text-white">
               {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />}
               Create Mailbox
             </Button>
@@ -813,7 +810,7 @@ function MailboxesTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin:
       <section>
         <h3 className="text-sm font-bold mb-3">Group Mailboxes ({org.groupMailboxes.length})</h3>
         {org.groupMailboxes.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 p-6 text-center">
+          <div className="rounded-lg border border-dashed border-zinc-700 p-6 text-center">
             <Mail className="h-8 w-8 mx-auto mb-2 text-muted-foreground/30" />
             <p className="text-xs text-muted-foreground">No group mailboxes yet</p>
           </div>
@@ -822,20 +819,20 @@ function MailboxesTab({ org, isAdmin, onRefresh }: { org: Organization; isAdmin:
             {org.groupMailboxes.map((mb) => {
               const group = org.groups.find((g) => g.id === mb.groupId);
               return (
-                <div key={mb.id} className="flex items-center justify-between rounded-xl border border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] px-4 py-3">
+                <div key={mb.id} className="flex items-center justify-between rounded-xl border border-border bg-white/[0.04] px-4 py-3">
                   <div className="flex items-center gap-2.5">
-                    <Mail className="h-4 w-4 text-purple-500" />
+                    <Mail className="h-4 w-4 text-violet" />
                     <div>
                       <p className="text-sm font-mono font-semibold">{mb.address}</p>
                       <p className="text-[10px] text-muted-foreground">
                         {mb.displayName || "No display name"}
-                        {group && <span className="ml-1 text-purple-500">&middot; {group.name}</span>}
-                        {!group && <span className="ml-1 text-amber-500">&middot; Catch-all</span>}
+                        {group && <span className="ml-1 text-violet">&middot; {group.name}</span>}
+                        {!group && <span className="ml-1 text-warn">&middot; Catch-all</span>}
                       </p>
                     </div>
                   </div>
                   {isAdmin && (
-                    <Button variant="ghost" size="icon-sm" onClick={() => deleteMailbox(mb.id)} className="text-red-500/60 hover:text-red-500">
+                    <Button variant="ghost" size="icon-sm" onClick={() => deleteMailbox(mb.id)} className="text-danger/60 hover:text-danger">
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   )}

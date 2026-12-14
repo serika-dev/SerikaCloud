@@ -58,18 +58,18 @@ interface TicketPanelProps {
 }
 
 const STATUS_CONFIG: Record<string, { icon: React.ElementType; color: string; bg: string }> = {
-  OPEN: { icon: CircleDot, color: "text-blue-500", bg: "bg-blue-100 dark:bg-blue-900/30" },
-  IN_PROGRESS: { icon: Clock, color: "text-amber-500", bg: "bg-amber-100 dark:bg-amber-900/30" },
-  WAITING: { icon: Clock, color: "text-orange-500", bg: "bg-orange-100 dark:bg-orange-900/30" },
-  RESOLVED: { icon: CheckCircle2, color: "text-emerald-500", bg: "bg-emerald-100 dark:bg-emerald-900/30" },
-  CLOSED: { icon: XCircle, color: "text-zinc-400", bg: "bg-zinc-100 dark:bg-zinc-800" },
+  OPEN: { icon: CircleDot, color: "text-violet", bg: "bg-primary/15" },
+  IN_PROGRESS: { icon: Clock, color: "text-warn", bg: "bg-amber-900/30" },
+  WAITING: { icon: Clock, color: "text-violet", bg: "bg-primary/15" },
+  RESOLVED: { icon: CheckCircle2, color: "text-violet", bg: "bg-primary/15" },
+  CLOSED: { icon: XCircle, color: "text-muted-foreground", bg: "bg-zinc-800" },
 };
 
 const PRIORITY_CONFIG: Record<string, { icon: React.ElementType; color: string; label: string }> = {
-  URGENT: { icon: ArrowUpCircle, color: "text-red-500", label: "Urgent" },
-  HIGH: { icon: ArrowUpCircle, color: "text-orange-500", label: "High" },
-  MEDIUM: { icon: MinusCircle, color: "text-blue-500", label: "Medium" },
-  LOW: { icon: ArrowDownCircle, color: "text-zinc-400", label: "Low" },
+  URGENT: { icon: ArrowUpCircle, color: "text-danger", label: "Urgent" },
+  HIGH: { icon: ArrowUpCircle, color: "text-violet", label: "High" },
+  MEDIUM: { icon: MinusCircle, color: "text-violet", label: "Medium" },
+  LOW: { icon: ArrowDownCircle, color: "text-muted-foreground", label: "Low" },
 };
 
 export function TicketPanel({ orgId, members, onBack }: TicketPanelProps) {
@@ -190,7 +190,7 @@ export function TicketPanel({ orgId, members, onBack }: TicketPanelProps) {
 
     return (
       <div className="flex-1 flex flex-col min-w-0">
-        <div className="flex items-center gap-3 px-6 py-3 border-b border-zinc-200 dark:border-[#1a1a1a]">
+        <div className="flex items-center gap-3 px-6 py-3 border-b border-border">
           <Button variant="ghost" size="icon-sm" onClick={() => setSelectedTicket(null)}>
             <ChevronLeft className="h-4 w-4" />
           </Button>
@@ -205,25 +205,25 @@ export function TicketPanel({ orgId, members, onBack }: TicketPanelProps) {
         </div>
 
         {/* Ticket info bar */}
-        <div className="flex items-center gap-3 px-6 py-2.5 border-b border-zinc-100 dark:border-[#111] bg-zinc-50/50 dark:bg-[#0a0a0a]/50 overflow-x-auto">
+        <div className="flex items-center gap-3 px-6 py-2.5 border-b border-[#111] bg-[#0a0a0a]/50 overflow-x-auto">
           <select
             value={selectedTicket.status}
             onChange={(e) => updateTicket(selectedTicket.id, { status: e.target.value })}
-            className="h-7 rounded-md border border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] text-xs px-2"
+            className="h-7 rounded-md border border-border bg-white/[0.04] text-xs px-2"
           >
             {Object.keys(STATUS_CONFIG).map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
           </select>
           <select
             value={selectedTicket.priority}
             onChange={(e) => updateTicket(selectedTicket.id, { priority: e.target.value })}
-            className="h-7 rounded-md border border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] text-xs px-2"
+            className="h-7 rounded-md border border-border bg-white/[0.04] text-xs px-2"
           >
             {Object.keys(PRIORITY_CONFIG).map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
           <select
             value={selectedTicket.assignee?.id || ""}
             onChange={(e) => updateTicket(selectedTicket.id, { assigneeId: e.target.value || null })}
-            className="h-7 rounded-md border border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] text-xs px-2"
+            className="h-7 rounded-md border border-border bg-white/[0.04] text-xs px-2"
           >
             <option value="">Unassigned</option>
             {members.map((m) => <option key={m.userId} value={m.userId}>{m.user.name}</option>)}
@@ -232,7 +232,7 @@ export function TicketPanel({ orgId, members, onBack }: TicketPanelProps) {
 
         {/* Description */}
         {selectedTicket.description && (
-          <div className="px-6 py-3 border-b border-zinc-100 dark:border-[#111]">
+          <div className="px-6 py-3 border-b border-[#111]">
             <p className="text-sm text-foreground/80 whitespace-pre-wrap">{selectedTicket.description}</p>
           </div>
         )}
@@ -242,12 +242,12 @@ export function TicketPanel({ orgId, members, onBack }: TicketPanelProps) {
           {selectedTicket.messages?.map((msg) => (
             <div key={msg.id} className={`rounded-xl p-3 ${
               msg.isInternal
-                ? "bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800/30"
-                : "bg-zinc-50 dark:bg-[#0d0d0d] border border-zinc-200 dark:border-[#1a1a1a]"
+                ? "bg-amber-900/10 border border-amber-800/30"
+                : "bg-white/[0.02] border border-border"
             }`}>
               <div className="flex items-center gap-2 mb-1.5">
                 <span className="text-xs font-semibold">{msg.author.name}</span>
-                {msg.isInternal && <span className="text-[9px] px-1 py-0.5 rounded bg-amber-200 dark:bg-amber-800/40 text-amber-700 dark:text-amber-300 font-medium">Internal</span>}
+                {msg.isInternal && <span className="text-[9px] px-1 py-0.5 rounded bg-amber-800/40 text-amber-300 font-medium">Internal</span>}
                 <span className="text-[10px] text-muted-foreground ml-auto">
                   {new Date(msg.createdAt).toLocaleString()}
                 </span>
@@ -258,17 +258,17 @@ export function TicketPanel({ orgId, members, onBack }: TicketPanelProps) {
         </div>
 
         {/* Reply */}
-        <div className="border-t border-zinc-200 dark:border-[#1a1a1a] px-6 py-3">
+        <div className="border-t border-border px-6 py-3">
           <div className="flex items-center gap-2 mb-2">
             <button
               onClick={() => setIsInternal(false)}
-              className={`text-xs px-2 py-1 rounded transition-colors ${!isInternal ? "bg-purple-100 dark:bg-purple-500/10 text-purple-600" : "text-muted-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}
+              className={`text-xs px-2 py-1 rounded transition-colors ${!isInternal ? "bg-primary/10 text-violet" : "text-muted-foreground hover:bg-zinc-800"}`}
             >
               Reply
             </button>
             <button
               onClick={() => setIsInternal(true)}
-              className={`text-xs px-2 py-1 rounded transition-colors ${isInternal ? "bg-amber-100 dark:bg-amber-500/10 text-amber-600" : "text-muted-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800"}`}
+              className={`text-xs px-2 py-1 rounded transition-colors ${isInternal ? "bg-amber-500/10 text-warn" : "text-muted-foreground hover:bg-zinc-800"}`}
             >
               Internal Note
             </button>
@@ -278,13 +278,13 @@ export function TicketPanel({ orgId, members, onBack }: TicketPanelProps) {
               value={newMessage}
               onChange={(e) => setNewMessage(e.target.value)}
               placeholder={isInternal ? "Add internal note..." : "Write a reply..."}
-              className="flex-1 resize-none text-sm bg-zinc-50 dark:bg-[#0d0d0d] border border-zinc-200 dark:border-[#1a1a1a] rounded-lg px-3 py-2 outline-none focus:border-purple-500/50 min-h-[60px]"
+              className="flex-1 resize-none text-sm bg-white/[0.02] border border-border rounded-lg px-3 py-2 outline-none focus:border-primary/50 min-h-[60px]"
             />
             <Button
               onClick={sendMessage}
               disabled={sendingMsg || !newMessage.trim()}
               size="sm"
-              className="gap-1.5 bg-purple-600 hover:bg-purple-700 text-white shrink-0"
+              className="gap-1.5 bg-primary hover:bg-primary/90 text-white shrink-0"
             >
               {sendingMsg ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
             </Button>
@@ -297,28 +297,28 @@ export function TicketPanel({ orgId, members, onBack }: TicketPanelProps) {
   // Ticket List View
   return (
     <div className="flex-1 flex flex-col min-w-0">
-      <div className="flex items-center gap-3 px-6 py-4 border-b border-zinc-200 dark:border-[#1a1a1a]">
+      <div className="flex items-center gap-3 px-6 py-4 border-b border-border">
         <Button variant="ghost" size="icon-sm" onClick={onBack}>
           <ChevronLeft className="h-4 w-4" />
         </Button>
-        <AlertTriangle className="h-5 w-5 text-purple-500" />
+        <AlertTriangle className="h-5 w-5 text-violet" />
         <div className="flex-1">
           <h2 className="text-lg font-bold">Tickets</h2>
           <p className="text-xs text-muted-foreground">{totalOpen} open</p>
         </div>
-        <Button onClick={() => setCreating(true)} size="sm" className="gap-1.5 bg-purple-600 hover:bg-purple-700 text-white">
+        <Button onClick={() => setCreating(true)} size="sm" className="gap-1.5 bg-primary hover:bg-primary/90 text-white">
           <Plus className="h-3.5 w-3.5" /> New Ticket
         </Button>
       </div>
 
       {/* Filters */}
-      <div className="flex items-center gap-2 px-4 py-2 border-b border-zinc-100 dark:border-[#111] overflow-x-auto">
+      <div className="flex items-center gap-2 px-4 py-2 border-b border-[#111] overflow-x-auto">
         {["all", "OPEN", "IN_PROGRESS", "WAITING", "RESOLVED", "CLOSED"].map((f) => (
           <button
             key={f}
             onClick={() => setFilter(f)}
             className={`text-xs px-2.5 py-1 rounded-lg whitespace-nowrap transition-colors ${
-              filter === f ? "bg-purple-100 dark:bg-purple-500/10 text-purple-600" : "text-muted-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              filter === f ? "bg-primary/10 text-violet" : "text-muted-foreground hover:bg-zinc-800"
             }`}
           >
             {f === "all" ? "All" : f.replace("_", " ")}
@@ -328,7 +328,7 @@ export function TicketPanel({ orgId, members, onBack }: TicketPanelProps) {
       </div>
 
       {/* Search */}
-      <div className="px-4 py-2 border-b border-zinc-100 dark:border-[#111]">
+      <div className="px-4 py-2 border-b border-[#111]">
         <div className="relative">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <Input
@@ -342,23 +342,23 @@ export function TicketPanel({ orgId, members, onBack }: TicketPanelProps) {
 
       {/* Create ticket form */}
       {creating && (
-        <div className="px-4 py-4 border-b border-zinc-200 dark:border-[#1a1a1a] bg-zinc-50/50 dark:bg-[#0a0a0a]/50 space-y-3">
+        <div className="px-4 py-4 border-b border-border bg-[#0a0a0a]/50 space-y-3">
           <Input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Ticket title" className="h-9 font-medium" autoFocus />
           <textarea
             value={newDesc}
             onChange={(e) => setNewDesc(e.target.value)}
             placeholder="Description (optional)"
-            className="w-full resize-none text-sm bg-white dark:bg-[#111] border border-zinc-200 dark:border-[#1a1a1a] rounded-lg px-3 py-2 outline-none min-h-[60px]"
+            className="w-full resize-none text-sm bg-white/[0.04] border border-border rounded-lg px-3 py-2 outline-none min-h-[60px]"
           />
           <div className="flex items-center gap-2">
-            <select value={newPriority} onChange={(e) => setNewPriority(e.target.value)} className="h-8 rounded-md border border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] text-xs px-2">
+            <select value={newPriority} onChange={(e) => setNewPriority(e.target.value)} className="h-8 rounded-md border border-border bg-white/[0.04] text-xs px-2">
               {Object.entries(PRIORITY_CONFIG).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </select>
-            <select value={newAssignee} onChange={(e) => setNewAssignee(e.target.value)} className="h-8 rounded-md border border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] text-xs px-2 flex-1">
+            <select value={newAssignee} onChange={(e) => setNewAssignee(e.target.value)} className="h-8 rounded-md border border-border bg-white/[0.04] text-xs px-2 flex-1">
               <option value="">Unassigned</option>
               {members.map((m) => <option key={m.userId} value={m.userId}>{m.user.name}</option>)}
             </select>
-            <Button onClick={createTicket} disabled={submitting || !newTitle.trim()} size="sm" className="gap-1.5 bg-purple-600 hover:bg-purple-700 text-white">
+            <Button onClick={createTicket} disabled={submitting || !newTitle.trim()} size="sm" className="gap-1.5 bg-primary hover:bg-primary/90 text-white">
               {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
               Create
             </Button>
@@ -371,7 +371,7 @@ export function TicketPanel({ orgId, members, onBack }: TicketPanelProps) {
       <div className="flex-1 overflow-auto">
         {loading && tickets.length === 0 ? (
           <div className="flex items-center justify-center h-32">
-            <Loader2 className="h-5 w-5 animate-spin text-purple-500" />
+            <Loader2 className="h-5 w-5 animate-spin text-violet" />
           </div>
         ) : tickets.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-48 text-muted-foreground">
@@ -390,7 +390,7 @@ export function TicketPanel({ orgId, members, onBack }: TicketPanelProps) {
                 <button
                   key={ticket.id}
                   onClick={() => fetchTicketDetail(ticket.id)}
-                  className="w-full text-left px-4 py-3 border-b border-zinc-100 dark:border-[#111] hover:bg-zinc-50 dark:hover:bg-zinc-900/40 transition-colors"
+                  className="w-full text-left px-4 py-3 border-b border-[#111] hover:bg-zinc-900/40 transition-colors"
                 >
                   <div className="flex items-start gap-3">
                     <SIcon className={`h-4 w-4 mt-0.5 shrink-0 ${sc.color}`} />
@@ -403,7 +403,7 @@ export function TicketPanel({ orgId, members, onBack }: TicketPanelProps) {
                       <div className="flex items-center gap-2 mt-0.5">
                         <span className="text-[10px] text-muted-foreground">{ticket.creator.name}</span>
                         {ticket.assignee && (
-                          <span className="text-[10px] text-purple-500">&rarr; {ticket.assignee.name}</span>
+                          <span className="text-[10px] text-violet">&rarr; {ticket.assignee.name}</span>
                         )}
                         {ticket._count?.messages ? (
                           <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">

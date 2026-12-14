@@ -111,7 +111,7 @@ function DocEditorPage({ id }: { id: string }) {
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     );
   }
@@ -121,13 +121,14 @@ function DocEditorPage({ id }: { id: string }) {
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       {/* Top bar */}
-      <header className="flex items-center justify-between border-b border-zinc-200 dark:border-[#1a1a1a] px-4 py-2 gap-2">
+      <header className="flex items-center justify-between border-b border-border px-4 py-2 gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <AppSwitcher current="write" />
           <Button
             variant="ghost"
             size="icon"
             onClick={() => router.push("/write")}
+            aria-label="Back to documents"
             className="shrink-0"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -135,19 +136,19 @@ function DocEditorPage({ id }: { id: string }) {
           <Input
             value={title}
             onChange={(e) => handleTitleChange(e.target.value)}
-            className="border-none bg-transparent text-base font-semibold h-8 px-2 focus:bg-zinc-100 dark:focus:bg-zinc-900 rounded-md max-w-sm"
+            className="border-none bg-transparent text-base font-semibold h-8 px-2 focus:bg-white/[0.04] rounded-md max-w-sm"
             placeholder="Untitled Document"
           />
         </div>
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground shrink-0">
           {saving ? (
             <>
-              <div className="h-2 w-2 rounded-full bg-yellow-500 animate-pulse" />
+              <div className="h-2 w-2 rounded-full bg-warn" />
               Saving...
             </>
           ) : lastSaved ? (
             <>
-              <Cloud className="h-3 w-3 text-green-500" />
+              <Cloud className="h-3 w-3 text-ok" />
               Saved
             </>
           ) : null}

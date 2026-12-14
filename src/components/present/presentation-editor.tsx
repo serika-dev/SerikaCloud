@@ -83,8 +83,8 @@ function PropertiesPanel({
   onDuplicate: () => void;
 }) {
   return (
-    <div className="w-56 shrink-0 border-l border-zinc-200 dark:border-[#1a1a1a] bg-zinc-50 dark:bg-[#0a0a0a] overflow-auto">
-      <div className="px-3 py-2 border-b border-zinc-200 dark:border-[#1a1a1a]">
+    <div className="w-56 shrink-0 border-l border-border bg-card overflow-auto">
+      <div className="px-3 py-2 border-b border-border">
         <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
           {element.type === "text" ? "Text" : element.type === "image" ? "Image" : "Shape"} Properties
         </h3>
@@ -99,7 +99,7 @@ function PropertiesPanel({
               <select
                 value={element.fontFamily || "inherit"}
                 onChange={(e) => onUpdate({ fontFamily: e.target.value })}
-                className="w-full h-7 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs px-2"
+                className="w-full h-7 rounded-md border border-zinc-800 bg-zinc-900 text-xs px-2"
               >
                 {FONT_FAMILIES.map((f) => (
                   <option key={f.value} value={f.value}>{f.label}</option>
@@ -113,7 +113,7 @@ function PropertiesPanel({
                 <select
                   value={element.fontSize || 24}
                   onChange={(e) => onUpdate({ fontSize: Number(e.target.value) })}
-                  className="w-full h-7 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs px-2"
+                  className="w-full h-7 rounded-md border border-zinc-800 bg-zinc-900 text-xs px-2"
                 >
                   {FONT_SIZES.map((s) => (
                     <option key={s} value={s}>{s}px</option>
@@ -125,8 +125,8 @@ function PropertiesPanel({
                   onClick={() => onUpdate({ fontWeight: element.fontWeight === "bold" ? "normal" : "bold" })}
                   className={`h-7 w-7 rounded-md flex items-center justify-center text-xs ${
                     element.fontWeight === "bold"
-                      ? "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400"
-                      : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      ? "bg-primary/20 text-violet"
+                      : "hover:bg-zinc-800"
                   }`}
                 >
                   <Bold className="h-3 w-3" />
@@ -145,8 +145,8 @@ function PropertiesPanel({
                       onClick={() => onUpdate({ textAlign: align })}
                       className={`h-7 w-7 rounded-md flex items-center justify-center ${
                         element.textAlign === align
-                          ? "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400"
-                          : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                          ? "bg-primary/20 text-violet"
+                          : "hover:bg-zinc-800"
                       }`}
                     >
                       <Icon className="h-3 w-3" />
@@ -164,7 +164,7 @@ function PropertiesPanel({
                     key={color}
                     onClick={() => onUpdate({ color })}
                     className={`h-6 w-6 rounded border ${
-                      element.color === color ? "border-blue-500 ring-1 ring-blue-500" : "border-zinc-300 dark:border-zinc-700"
+                      element.color === color ? "border-primary ring-1 ring-primary" : "border-zinc-700"
                     }`}
                     style={{ backgroundColor: color }}
                   />
@@ -185,7 +185,7 @@ function PropertiesPanel({
                     key={color}
                     onClick={() => onUpdate({ backgroundColor: color })}
                     className={`h-6 w-6 rounded border ${
-                      element.backgroundColor === color ? "border-blue-500 ring-1 ring-blue-500" : "border-zinc-300 dark:border-zinc-700"
+                      element.backgroundColor === color ? "border-primary ring-1 ring-primary" : "border-zinc-700"
                     }`}
                     style={{ backgroundColor: color }}
                   />
@@ -201,7 +201,7 @@ function PropertiesPanel({
                 max="50"
                 value={element.borderRadius || 0}
                 onChange={(e) => onUpdate({ borderRadius: Number(e.target.value) })}
-                className="w-full h-1.5 accent-blue-500"
+                className="w-full h-1.5 accent-primary"
               />
               <span className="text-[10px] text-muted-foreground">{element.borderRadius || 0}px</span>
             </div>
@@ -214,7 +214,7 @@ function PropertiesPanel({
                 max="10"
                 value={element.borderWidth || 0}
                 onChange={(e) => onUpdate({ borderWidth: Number(e.target.value) })}
-                className="w-full h-1.5 accent-blue-500"
+                className="w-full h-1.5 accent-primary"
               />
               <span className="text-[10px] text-muted-foreground">{element.borderWidth || 0}px</span>
             </div>
@@ -226,7 +226,7 @@ function PropertiesPanel({
           <div className="space-y-2">
             <label className="text-[10px] font-medium text-muted-foreground uppercase">Image</label>
             {element.src && (
-              <div className="rounded overflow-hidden border border-zinc-200 dark:border-zinc-800">
+              <div className="rounded overflow-hidden border border-zinc-800">
                 <img src={element.src} alt="" className="w-full h-auto object-cover" />
               </div>
             )}
@@ -272,7 +272,7 @@ function PropertiesPanel({
             max="100"
             value={(element.opacity ?? 1) * 100}
             onChange={(e) => onUpdate({ opacity: Number(e.target.value) / 100 })}
-            className="w-full h-1.5 accent-blue-500"
+            className="w-full h-1.5 accent-primary"
           />
           <span className="text-[10px] text-muted-foreground">{Math.round((element.opacity ?? 1) * 100)}%</span>
         </div>
@@ -294,7 +294,7 @@ function PropertiesPanel({
             variant="ghost"
             size="sm"
             onClick={onDelete}
-            className="flex-1 gap-1 text-xs h-7 text-red-500 hover:text-red-400"
+            className="flex-1 gap-1 text-xs h-7 text-danger hover:text-danger"
           >
             <Trash2 className="h-3 w-3" />
             Delete
@@ -607,7 +607,7 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
       if (!res.ok) throw new Error();
       const { shareId: newId } = await res.json();
       setShareId(newId);
-      const url = `${window.location.origin}/present/shared/${newId}`;
+      const url = `${window.location.origin}/view/slides/${newId}`;
       await navigator.clipboard.writeText(url);
       toast.success("Share link copied to clipboard!");
     } catch {
@@ -643,13 +643,14 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       {/* Top bar */}
-      <header className="flex items-center justify-between border-b border-zinc-200 dark:border-[#1a1a1a] px-4 py-2 gap-2 shrink-0">
+      <header className="flex items-center justify-between border-b border-border px-4 py-2 gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <AppSwitcher current="present" />
           <Button
             variant="ghost"
             size="icon"
             onClick={() => router.push("/present")}
+            aria-label="Back to presentations"
             className="shrink-0"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -657,14 +658,14 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
           <Input
             value={title}
             onChange={(e) => saveTitle(e.target.value)}
-            className="border-none bg-transparent text-base font-semibold h-8 px-2 focus:bg-zinc-100 dark:focus:bg-zinc-900 rounded-md max-w-xs"
+            className="border-none bg-transparent text-base font-semibold h-8 px-2 focus:bg-white/[0.04] rounded-md max-w-xs"
             placeholder="Untitled Presentation"
           />
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {saving && (
             <span className="text-xs text-muted-foreground flex items-center gap-1 mr-1">
-              <div className="h-2 w-2 rounded-full bg-yellow-500 animate-pulse" />
+              <div className="h-2 w-2 rounded-full bg-warn" />
               Saving
             </span>
           )}
@@ -697,16 +698,16 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
               <Download className="h-3.5 w-3.5" />
               Export
             </Button>
-            <div className="absolute right-0 top-full mt-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg shadow-lg py-1 min-w-[140px] z-50 hidden group-hover:block">
+            <div className="absolute right-0 top-full mt-1 bg-zinc-900 border border-zinc-800 rounded-lg shadow-lg py-1 min-w-[140px] z-50 hidden group-hover:block">
               <button
                 onClick={() => handleExport("sppt")}
-                className="w-full text-left px-3 py-1.5 text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="w-full text-left px-3 py-1.5 text-xs hover:bg-zinc-800"
               >
                 Download as .sppt
               </button>
               <button
                 onClick={() => handleExport("pptx")}
-                className="w-full text-left px-3 py-1.5 text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="w-full text-left px-3 py-1.5 text-xs hover:bg-zinc-800"
               >
                 Download as .pptx
               </button>
@@ -730,13 +731,13 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
               Share
             </Button>
             {showShareMenu && (
-              <div className="absolute right-0 top-full mt-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg shadow-lg p-3 min-w-[260px] z-50">
+              <div className="absolute right-0 top-full mt-1 bg-zinc-900 border border-zinc-800 rounded-lg shadow-lg p-3 min-w-[260px] z-50">
                 {shareId ? (
                   <div className="space-y-2">
                     <p className="text-xs text-muted-foreground">Anyone with the link can view:</p>
                     <div className="flex items-center gap-1.5">
                       <Input
-                        value={`${typeof window !== "undefined" ? window.location.origin : ""}/present/shared/${shareId}`}
+                        value={`${typeof window !== "undefined" ? window.location.origin : ""}/view/slides/${shareId}`}
                         readOnly
                         className="h-7 text-xs flex-1"
                         onFocus={(e) => e.target.select()}
@@ -746,7 +747,7 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
                         size="sm"
                         className="h-7 text-xs shrink-0"
                         onClick={() => {
-                          navigator.clipboard.writeText(`${window.location.origin}/present/shared/${shareId}`);
+                          navigator.clipboard.writeText(`${window.location.origin}/view/slides/${shareId}`);
                           toast.success("Copied!");
                         }}
                       >
@@ -756,7 +757,7 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="w-full text-xs h-7 text-red-500 hover:text-red-400 gap-1"
+                      className="w-full text-xs h-7 text-danger hover:text-danger gap-1"
                       onClick={() => { handleUnshare(); setShowShareMenu(false); }}
                     >
                       <Link2Off className="h-3 w-3" />
@@ -784,7 +785,7 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
 
           <Button
             onClick={() => setPresenting(true)}
-            className="gap-2 bg-orange-600 hover:bg-orange-700 text-white"
+            className="gap-2 bg-primary hover:bg-primary/90 text-white"
           >
             <Play className="h-4 w-4" />
             Present
@@ -794,7 +795,7 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
 
       <div className="flex-1 flex overflow-hidden">
         {/* Slide panel (left) */}
-        <div className="w-48 shrink-0 border-r border-zinc-200 dark:border-[#1a1a1a] bg-zinc-50 dark:bg-[#0a0a0a] flex flex-col overflow-hidden">
+        <div className="w-48 shrink-0 border-r border-border bg-card flex flex-col overflow-hidden">
           <div className="flex-1 overflow-auto p-2 space-y-2">
             {slides.map((slide, index) => (
               <div
@@ -805,8 +806,8 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
                 }}
                 className={`group relative rounded-lg cursor-pointer transition-all border-2 ${
                   index === activeSlideIndex
-                    ? "border-orange-500 shadow-md shadow-orange-500/10"
-                    : "border-transparent hover:border-zinc-300 dark:hover:border-zinc-700"
+                    ? "border-primary shadow-md"
+                    : "border-transparent hover:border-zinc-700"
                 }`}
               >
                 <div
@@ -838,7 +839,7 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
                   {slides.length > 1 && (
                     <button
                       onClick={(e) => { e.stopPropagation(); deleteSlide(slide.id); }}
-                      className="h-4 w-4 rounded bg-red-500/80 text-white flex items-center justify-center hover:bg-red-500"
+                      className="h-4 w-4 rounded bg-red-500/80 text-white flex items-center justify-center hover:bg-danger"
                     >
                       <Trash2 className="h-2.5 w-2.5" />
                     </button>
@@ -847,7 +848,7 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
               </div>
             ))}
           </div>
-          <div className="p-2 border-t border-zinc-200 dark:border-[#1a1a1a]">
+          <div className="p-2 border-t border-border">
             <Button
               variant="ghost"
               size="sm"
@@ -863,7 +864,7 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
         {/* Main canvas area */}
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Toolbar */}
-          <div className="flex items-center gap-1 px-3 py-1.5 border-b border-zinc-200 dark:border-[#1a1a1a] bg-zinc-50/50 dark:bg-[#080808] shrink-0 flex-wrap">
+          <div className="flex items-center gap-1 px-3 py-1.5 border-b border-border bg-[#080808] shrink-0 flex-wrap">
             {/* Insert */}
             <span className="text-[10px] text-muted-foreground font-medium mr-1">Insert:</span>
             <Button
@@ -912,7 +913,7 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
               <ImageIcon className="h-3.5 w-3.5" />
             </Button>
 
-            <div className="w-px h-5 bg-zinc-200 dark:bg-zinc-800 mx-2" />
+            <div className="w-px h-5 bg-zinc-800 mx-2" />
 
             {/* Background colors */}
             <span className="text-[10px] text-muted-foreground font-medium mr-1">Background:</span>
@@ -923,8 +924,8 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
                   onClick={() => updateSlideBackground(color)}
                   className={`h-5 w-5 rounded-full border-2 transition-all hover:scale-110 ${
                     activeSlide?.background === color
-                      ? "border-orange-500 scale-110"
-                      : "border-zinc-300 dark:border-zinc-700"
+                      ? "border-primary scale-110"
+                      : "border-zinc-700"
                   }`}
                   style={{ backgroundColor: color }}
                   title={color}
@@ -934,7 +935,7 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
           </div>
 
           {/* Canvas */}
-          <div className="flex-1 overflow-auto flex items-center justify-center p-6 bg-zinc-100 dark:bg-[#070707]">
+          <div className="flex-1 overflow-auto flex items-center justify-center p-6 bg-[#070707]">
             {activeSlide && (
               <SlideCanvas
                 slide={activeSlide}
@@ -948,7 +949,7 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
 
           {/* Notes */}
           {activeSlide && (
-            <div className="border-t border-zinc-200 dark:border-[#1a1a1a] px-4 py-2 shrink-0">
+            <div className="border-t border-border px-4 py-2 shrink-0">
               <textarea
                 value={activeSlide.notes || ""}
                 onChange={(e) => {

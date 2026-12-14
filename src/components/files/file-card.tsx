@@ -1,7 +1,10 @@
 "use client";
 
+import { toast } from "sonner";
+
+import { moveItem, readDragItem } from "@/lib/move-client";
+
 import * as React from "react";
-import { Card, CardContent } from "@/components/ui/card";
 import { FileActions } from "./file-actions";
 import { formatBytes, getFileIcon } from "@/lib/utils";
 import { format } from "date-fns";
@@ -79,8 +82,17 @@ export function FileCard({ file, onPreview, onShare, onRefresh }: FileCardProps)
 
   return (
     <div
-      className="group relative cursor-pointer transition-all duration-300 bg-white/[0.03] hover:bg-white/[0.06] border border-white/5 hover:border-primary/30 rounded-2xl overflow-hidden flex flex-col h-full shadow-lg hover:shadow-primary/5 active:scale-[0.98]"
+      className="group relative flex h-full cursor-pointer flex-col overflow-hidden rounded-lg border border-white/[0.06] bg-white/[0.03] transition-colors duration-200 hover:border-white/15 hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onClick={onPreview}
+      role="button"
+      tabIndex={0}
+      aria-label={`Open ${file.name}`}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          onPreview();
+        }
+      }}
       onMouseEnter={() => {
         setIsHovered(true);
         videoRef.current?.play().catch(() => {});
@@ -99,23 +111,20 @@ export function FileCard({ file, onPreview, onShare, onRefresh }: FileCardProps)
       }}
     >
       {/* Thumbnail / Icon area */}
-      <div className="relative h-40 w-full flex items-center justify-center overflow-hidden bg-black/40">
-          {/* Subtle Dynamic Backdrop */}
-          <div className="absolute inset-0 opacity-20 bg-gradient-to-br from-violet-600/20 via-transparent to-indigo-600/20" />
-          
+      <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-black/40">
           {isImage ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={`/api/files/${file.id}/${encodeURIComponent(file.name)}`}
               alt={file.name}
-              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
+              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
               loading="lazy"
             />
           ) : isVideo ? (
             <video
               ref={videoRef}
               src={`/api/files/${file.id}/${encodeURIComponent(file.name)}#t=0.1`}
-              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
               muted
               playsInline
               preload="metadata"
@@ -133,32 +142,30 @@ export function FileCard({ file, onPreview, onShare, onRefresh }: FileCardProps)
                   <img 
                     src={audioMetadata.picture} 
                     alt="Album art" 
-                    className="relative z-10 h-24 w-24 rounded-lg shadow-2xl transition-transform duration-500 group-hover:scale-110 border border-white/10" 
+                    className="relative z-10 h-24 w-24 rounded-md border border-white/10 shadow-2xl transition-transform duration-300 group-hover:scale-105" 
                   />
                 </>
               ) : (
-                <div className="relative h-16 w-16 rounded-2xl bg-violet-500/10 border border-white/10 flex items-center justify-center backdrop-blur-md transition-all duration-300 group-hover:scale-110 group-hover:bg-violet-500/20">
-                  <Music className="h-8 w-8 text-violet-400/60 group-hover:text-violet-400/80 transition-colors" />
+                <div className="grid size-14 place-items-center rounded-md bg-primary/10">
+                  <Music className="size-7 text-violet" />
                 </div>
               )}
             </div>
           ) : (
-            <div className="relative h-16 w-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center backdrop-blur-md transition-all duration-300 group-hover:scale-110 group-hover:bg-white/10">
-              <IconComponent className="h-8 w-8 text-muted-foreground/60 group-hover:text-muted-foreground/80 transition-colors" />
+            <div className="grid size-14 place-items-center rounded-md bg-white/5">
+              <IconComponent className="size-7 text-muted-foreground transition-colors group-hover:text-foreground" />
             </div>
           )}
 
-          {/* Overlay gradient */}
-          <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
         </div>
 
       {/* File info */}
-      <div className="p-4 flex flex-col gap-1.5 flex-1 justify-center bg-black/20 backdrop-blur-sm border-t border-white/[0.02]">
+      <div className="flex flex-1 flex-col justify-center gap-1 border-t border-white/[0.06] px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-sm font-semibold text-white/90 truncate flex-1 leading-tight" title={file.name}>
+          <p className="flex-1 truncate text-sm font-semibold leading-tight" title={file.name}>
             {file.name}
           </p>
-          <div onClick={(e) => e.stopPropagation()} className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div onClick={(e) => e.stopPropagation()} className="shrink-0 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
             <FileActions
               type="file"
               id={file.id}
@@ -169,7 +176,7 @@ export function FileCard({ file, onPreview, onShare, onRefresh }: FileCardProps)
             />
           </div>
         </div>
-        <div className="flex items-center justify-between text-[11px] font-medium text-white/40">
+        <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
           <span className="flex items-center gap-1.5">{formatBytes(file.size)}</span>
           <span>{format(new Date(file.createdAt), "MMM d")}</span>
         </div>
@@ -193,8 +200,17 @@ export function FolderCard({ folder, onClick, onRefresh }: FolderCardProps) {
 
   return (
     <div
-      className="group relative cursor-pointer transition-all duration-300 bg-white/[0.03] hover:bg-white/[0.06] border border-white/5 hover:border-primary/30 rounded-2xl overflow-hidden flex flex-col h-full shadow-lg hover:shadow-primary/5 active:scale-[0.98]"
+      className="group relative flex h-full cursor-pointer flex-col overflow-hidden rounded-lg border border-white/[0.06] bg-white/[0.03] transition-colors duration-200 hover:border-white/15 hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onClick={onClick}
+      role="button"
+      tabIndex={0}
+      aria-label={`Open folder ${folder.name}`}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          onClick();
+        }
+      }}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData('application/json', JSON.stringify({ type: 'folder', id: folder.id }));
@@ -215,46 +231,32 @@ export function FolderCard({ folder, onClick, onRefresh }: FolderCardProps) {
         e.stopPropagation();
         e.currentTarget.classList.remove("ring-2", "ring-primary");
         try {
-          const data = JSON.parse(e.dataTransfer.getData('application/json'));
-          if (data.id === folder.id) return;
-          
-          if (data.type === 'file') {
-            await fetch(`/api/files/${data.id}/${encodeURIComponent('file')}`, {
-              method: "PATCH",
-              body: JSON.stringify({ folderId: folder.id })
-            });
-          } else if (data.type === 'folder') {
-            await fetch(`/api/folders/${data.id}`, {
-              method: "PATCH",
-              body: JSON.stringify({ parentId: folder.id })
-            });
-          }
+          const item = readDragItem(e);
+          if (!item || item.id === folder.id) return;
+          await moveItem(item.type, item.id, folder.id);
+          toast.success("Moved");
           await onRefresh();
         } catch (err) {
-          console.error("Drop failed", err);
+          toast.error((err as Error).message);
         }
       }}
     >
-      <div className="relative h-40 flex items-center justify-center overflow-hidden bg-black/40">
-        {/* Subtle Dynamic Backdrop */}
-        <div className="absolute inset-0 opacity-10 bg-gradient-to-br from-primary/20 via-transparent to-primary/10" />
+      <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden bg-black/40">
         
-        <div className="relative h-20 w-20 rounded-3xl bg-primary/5 border border-primary/10 flex items-center justify-center backdrop-blur-md transition-all duration-500 group-hover:scale-110 group-hover:bg-primary/10 shadow-lg">
-          <Folder className="h-10 w-10 text-primary/60 fill-primary/10 transition-colors group-hover:text-primary/80" />
+        <div className="grid size-16 place-items-center rounded-md bg-primary/10 transition-colors group-hover:bg-primary/15">
+          <Folder className="size-8 fill-primary/20 text-violet" />
         </div>
 
 
-        {/* Soft bottom vignette */}
-        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
       </div>
 
       {/* Folder info */}
-      <div className="p-4 flex flex-col gap-1.5 flex-1 justify-center bg-black/20 backdrop-blur-sm border-t border-white/[0.02]">
+      <div className="flex flex-1 flex-col justify-center gap-1 border-t border-white/[0.06] px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-sm font-semibold text-white/90 truncate flex-1 leading-tight" title={folder.name}>
+          <p className="flex-1 truncate text-sm font-semibold leading-tight" title={folder.name}>
             {folder.name}
           </p>
-          <div onClick={(e) => e.stopPropagation()} className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div onClick={(e) => e.stopPropagation()} className="shrink-0 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
             <FileActions
               type="folder"
               id={folder.id}
@@ -263,7 +265,7 @@ export function FolderCard({ folder, onClick, onRefresh }: FolderCardProps) {
             />
           </div>
         </div>
-        <p className="text-[11px] font-medium text-white/40 pt-0.5">
+        <p className="text-xs text-muted-foreground tabular-nums">
           {itemCount} {itemCount === 1 ? "item" : "items"}
         </p>
       </div>

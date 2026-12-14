@@ -1,5 +1,9 @@
 "use client";
 
+import { toast } from "sonner";
+
+import { moveItem, readDragItem } from "@/lib/move-client";
+
 import {
   Table,
   TableBody,
@@ -105,22 +109,14 @@ export function FileList({
                 e.stopPropagation();
                 e.currentTarget.classList.remove("bg-primary/10");
                 try {
-                  const data = JSON.parse(e.dataTransfer.getData('application/json'));
-                  if (data.id === folder.id) return;
-                  
-                  if (data.type === 'file') {
-                    await fetch(`/api/files/${data.id}`, {
-                      method: "PATCH",
-                      body: JSON.stringify({ folderId: folder.id })
-                    });
-                  } else if (data.type === 'folder') {
-                    await fetch(`/api/folders/${data.id}`, {
-                      method: "PATCH",
-                      body: JSON.stringify({ parentId: folder.id })
-                    });
-                  }
-                  onRefresh();
-                } catch (err) {}
+                  const item = readDragItem(e);
+                  if (!item || item.id === folder.id) return;
+                  await moveItem(item.type, item.id, folder.id);
+                  toast.success("Moved");
+                  await onRefresh();
+                } catch (err) {
+                  toast.error((err as Error).message);
+                }
               }}
             >
               <TableCell>

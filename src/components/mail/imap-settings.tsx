@@ -85,18 +85,18 @@ export function ImapSettings({ onBack }: ImapSettingsProps) {
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-purple-500" />
+        <Loader2 className="h-6 w-6 animate-spin text-violet" />
       </div>
     );
   }
 
   return (
     <div className="flex-1 flex flex-col min-w-0">
-      <div className="flex items-center gap-3 px-6 py-4 border-b border-zinc-200 dark:border-[#1a1a1a]">
+      <div className="flex items-center gap-3 px-6 py-4 border-b border-border">
         <Button variant="ghost" size="icon-sm" onClick={onBack}>
           <ChevronLeft className="h-4 w-4" />
         </Button>
-        <Server className="h-5 w-5 text-purple-500" />
+        <Server className="h-5 w-5 text-violet" />
         <div>
           <h2 className="text-lg font-bold">IMAP / SMTP Access</h2>
           <p className="text-xs text-muted-foreground">Connect external mail clients like Thunderbird, Outlook, Apple Mail</p>
@@ -108,10 +108,10 @@ export function ImapSettings({ onBack }: ImapSettingsProps) {
         {connectionInfo && (
           <section>
             <h3 className="text-sm font-bold mb-3 flex items-center gap-2">
-              <Lock className="h-3.5 w-3.5 text-emerald-500" />
+              <Lock className="h-3.5 w-3.5 text-violet" />
               Connection Settings
             </h3>
-            <div className="rounded-xl border border-zinc-200 dark:border-[#1a1a1a] bg-zinc-50 dark:bg-[#0d0d0d] overflow-hidden">
+            <div className="rounded-xl border border-border bg-white/[0.02] overflow-hidden">
               <div className="p-4 space-y-3">
                 <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Incoming Mail (IMAP)</p>
                 {[
@@ -131,7 +131,7 @@ export function ImapSettings({ onBack }: ImapSettingsProps) {
                   </div>
                 ))}
               </div>
-              <div className="border-t border-zinc-200 dark:border-[#1a1a1a] p-4 space-y-3">
+              <div className="border-t border-border p-4 space-y-3">
                 <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Outgoing Mail (SMTP)</p>
                 {[
                   { label: "Server", value: connectionInfo.smtpHost },
@@ -150,8 +150,8 @@ export function ImapSettings({ onBack }: ImapSettingsProps) {
                   </div>
                 ))}
               </div>
-              <div className="border-t border-zinc-200 dark:border-[#1a1a1a] p-3 bg-amber-50/50 dark:bg-amber-900/5">
-                <p className="text-[10px] text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+              <div className="border-t border-border p-3 bg-amber-900/5">
+                <p className="text-[10px] text-warn flex items-center gap-1.5">
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   Use an App Password (below) instead of your account password
                 </p>
@@ -163,27 +163,27 @@ export function ImapSettings({ onBack }: ImapSettingsProps) {
         {/* New Password Result */}
         {newPassword && (
           <section>
-            <div className="rounded-xl border-2 border-purple-400 dark:border-purple-600 bg-purple-50 dark:bg-purple-900/10 p-4 space-y-3">
+            <div className="rounded-xl border-2 border-primary bg-primary/15 p-4 space-y-3">
               <div className="flex items-center gap-2">
-                <Key className="h-4 w-4 text-purple-500" />
-                <span className="text-sm font-bold text-purple-700 dark:text-purple-400">Your New App Password</span>
+                <Key className="h-4 w-4 text-violet" />
+                <span className="text-sm font-bold text-violet">Your New App Password</span>
               </div>
-              <div className="flex items-center gap-2 bg-white dark:bg-[#0a0a0a] rounded-lg px-3 py-2 border border-purple-200 dark:border-purple-800">
+              <div className="flex items-center gap-2 bg-card rounded-lg px-3 py-2 border border-primary/30">
                 <code className="flex-1 text-lg font-mono font-bold tracking-wider text-foreground">
                   {showPassword ? newPassword : "••••-••••-••••-••••"}
                 </code>
                 <button onClick={() => setShowPassword(!showPassword)} className="text-muted-foreground hover:text-foreground">
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
-                <button onClick={() => copyToClipboard(newPassword, "Password")} className="text-purple-500 hover:text-purple-400">
+                <button onClick={() => copyToClipboard(newPassword, "Password")} className="text-violet hover:text-violet">
                   <Copy className="h-4 w-4" />
                 </button>
               </div>
-              <p className="text-[10px] text-purple-600 dark:text-purple-400 font-medium flex items-center gap-1">
+              <p className="text-[10px] text-violet font-medium flex items-center gap-1">
                 <Shield className="h-3 w-3" />
                 Copy this now. It will never be shown again.
               </p>
-              <Button onClick={() => setNewPassword(null)} variant="ghost" size="sm" className="text-purple-600">
+              <Button onClick={() => setNewPassword(null)} variant="ghost" size="sm" className="text-violet">
                 I've copied it — dismiss
               </Button>
             </div>
@@ -204,7 +204,7 @@ export function ImapSettings({ onBack }: ImapSettingsProps) {
               className="h-9 flex-1"
               onKeyDown={(e) => { if (e.key === "Enter") createAppPassword(); }}
             />
-            <Button onClick={createAppPassword} disabled={creating} size="sm" className="gap-1.5 bg-purple-600 hover:bg-purple-700 text-white h-9">
+            <Button onClick={createAppPassword} disabled={creating} size="sm" className="gap-1.5 bg-primary hover:bg-primary/90 text-white h-9">
               {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
               Generate
             </Button>
@@ -212,14 +212,14 @@ export function ImapSettings({ onBack }: ImapSettingsProps) {
 
           {/* Existing credentials */}
           {credentials.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 p-6 text-center">
+            <div className="rounded-lg border border-dashed border-zinc-700 p-6 text-center">
               <Key className="h-8 w-8 mx-auto mb-2 text-muted-foreground/30" />
               <p className="text-xs text-muted-foreground">No app passwords yet</p>
             </div>
           ) : (
             <div className="space-y-2">
               {credentials.map((cred) => (
-                <div key={cred.id} className="flex items-center justify-between rounded-lg border border-zinc-200 dark:border-[#1a1a1a] bg-white dark:bg-[#111] px-4 py-3">
+                <div key={cred.id} className="flex items-center justify-between rounded-lg border border-border bg-white/[0.04] px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     <Key className="h-4 w-4 text-muted-foreground" />
                     <div>
@@ -230,7 +230,7 @@ export function ImapSettings({ onBack }: ImapSettingsProps) {
                       </p>
                     </div>
                   </div>
-                  <Button variant="ghost" size="icon-sm" onClick={() => revokeCredential(cred.id)} className="text-red-500/60 hover:text-red-500 hover:bg-red-500/10">
+                  <Button variant="ghost" size="icon-sm" onClick={() => revokeCredential(cred.id)} className="text-danger/60 hover:text-danger hover:bg-red-500/10">
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
                 </div>

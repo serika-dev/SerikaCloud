@@ -1,3 +1,4 @@
+// @ts-expect-error bun:test is supplied by the Bun test runtime.
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   AccountsError,

@@ -1,21 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Link2,
-  ExternalLink,
-  Trash2,
-  Copy,
-  Check,
-  Lock,
-  Download,
-  Clock,
-  Globe,
-} from "lucide-react";
+import { Link2, ExternalLink, Trash2, Copy, Check } from "lucide-react";
+import { EmptyState, PageHeader, Panel } from "@/components/brand";
 import { format } from "date-fns";
 import { formatBytes } from "@/lib/utils";
 import { toast } from "sonner";
@@ -60,7 +49,12 @@ export default function SharedPage() {
 
   const copyLink = async (shortId: string, fileName: string) => {
     const url = `${window.location.origin}/share/${shortId}/${encodeURIComponent(fileName)}`;
-    await navigator.clipboard.writeText(url);
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      toast.error("Couldn't copy: your browser blocked the clipboard");
+      return;
+    }
     setCopiedId(shortId);
     toast.success("Link copied");
     setTimeout(() => setCopiedId(null), 2000);
@@ -78,183 +72,76 @@ export default function SharedPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-violet-600/10 via-indigo-600/10 to-transparent p-6 sm:p-8 border border-muted-foreground/10">
-        <div className="absolute right-0 top-0 -mt-16 -mr-16 bg-gradient-to-br from-indigo-500/20 to-purple-600/20 w-64 h-64 rounded-full blur-3xl" />
-        <div className="relative">
-          <h2 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text text-transparent">
-            Shared Links
-          </h2>
-          <p className="text-sm text-muted-foreground mt-2">
-            Manage your public file sharing links &middot;{" "}
-            {links.length} {links.length === 1 ? "link" : "links"} total
-          </p>
-        </div>
-      </div>
+    <div className="space-y-8">
+      <PageHeader
+        title="Shared links"
+        meta={loading ? "\u00a0" : `${links.length} ${links.length === 1 ? "link" : "links"} · anyone with a link can download the file`}
+      />
 
       {loading ? (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-24 w-full rounded-xl" />
+            <Skeleton key={i} className="h-16 w-full rounded-xl" />
           ))}
         </div>
       ) : links.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-24 text-muted-foreground">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/50 border mb-4">
-            <Link2 className="h-8 w-8 opacity-40" />
-          </div>
-          <p className="font-medium text-lg">No shared files</p>
-          <p className="text-sm mt-1">
-            Share a file to generate a public link
-          </p>
-        </div>
+        <EmptyState
+          icon={<Link2 />}
+          title="Nothing is shared yet"
+          hint="Open a file's menu and choose Share to make a link. Links can have a password, an expiry date and a download limit."
+        />
       ) : (
-        <div className="space-y-3">
+        <Panel>
           {links.map((link) => {
-            const isExpired =
-              link.expiresAt && new Date(link.expiresAt) < new Date();
-            const isLimitReached =
-              link.maxDownloads && link.downloadCount >= link.maxDownloads;
+            const isExpired = !!link.expiresAt && new Date(link.expiresAt) < new Date();
+            const isLimitReached = link.maxDownloads != null && link.downloadCount >= link.maxDownloads;
+            const inactive = isExpired || isLimitReached;
+            const details = [
+              formatBytes(Number(link.file.size)),
+              `shared ${format(new Date(link.createdAt), "MMM d, yyyy")}`,
+              link.hasPassword ? "password" : null,
+              link.maxDownloads != null ? `${link.downloadCount}/${link.maxDownloads} downloads` : `${link.downloadCount} downloads`,
+              link.expiresAt && !isExpired ? `until ${format(new Date(link.expiresAt), "MMM d")}` : null,
+            ].filter(Boolean);
 
             return (
-              <Card
-                key={link.id}
-                className={`group transition-all duration-200 hover:shadow-md hover:border-primary/20 ${
-                  isExpired || isLimitReached ? "opacity-60" : ""
-                }`}
-              >
-                <CardContent className="flex items-center gap-4 py-4">
-                  {/* Icon */}
-                  <div
-                    className={`flex h-11 w-11 items-center justify-center rounded-xl shrink-0 ${
-                      isExpired || isLimitReached
-                        ? "bg-destructive/10"
-                        : "bg-gradient-to-br from-violet-500/15 to-indigo-500/15 border border-violet-500/10"
-                    }`}
+              <div key={link.id} className="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-white/[0.03] sm:px-5">
+                <div className="min-w-0 flex-1">
+                  <p className={`truncate font-medium ${inactive ? "text-muted-foreground" : ""}`}>{link.file.name}</p>
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground tabular-nums">{details.join(" · ")}</p>
+                </div>
+
+                <span className="hidden shrink-0 items-center gap-2 text-xs text-muted-foreground sm:inline-flex">
+                  <span className={`size-1.5 rounded-full ${inactive ? "bg-danger" : "bg-ok"}`} />
+                  {isExpired ? "Expired" : isLimitReached ? "Limit reached" : "Active"}
+                </span>
+
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <Button variant="ghost" size="icon" aria-label="Copy link" onClick={() => copyLink(link.shortId, link.file.name)}>
+                    {copiedId === link.shortId ? <Check className="size-4 text-ok" /> : <Copy className="size-4" />}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Open link"
+                    onClick={() => window.open(`/share/${link.shortId}/${encodeURIComponent(link.file.name)}`, "_blank", "noopener")}
                   >
-                    <Link2
-                      className={`h-5 w-5 ${
-                        isExpired || isLimitReached
-                          ? "text-destructive/60"
-                          : "text-violet-500"
-                      }`}
-                    />
-                  </div>
-
-                  {/* Info */}
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium truncate">{link.file.name}</p>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1 flex-wrap">
-                      <span>{formatBytes(Number(link.file.size))}</span>
-                      <span className="text-muted-foreground/40">•</span>
-                      <span>
-                        {format(new Date(link.createdAt), "MMM d, yyyy")}
-                      </span>
-                      {isExpired && (
-                        <>
-                          <span className="text-muted-foreground/40">•</span>
-                          <Badge
-                            variant="destructive"
-                            className="text-[10px] px-1.5 py-0 h-4"
-                          >
-                            Expired
-                          </Badge>
-                        </>
-                      )}
-                      {isLimitReached && !isExpired && (
-                        <>
-                          <span className="text-muted-foreground/40">•</span>
-                          <Badge
-                            variant="destructive"
-                            className="text-[10px] px-1.5 py-0 h-4"
-                          >
-                            Limit Reached
-                          </Badge>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Status badges */}
-                  <div className="hidden sm:flex items-center gap-1.5 shrink-0">
-                    {!isExpired && !isLimitReached && (
-                      <Badge
-                        variant="outline"
-                        className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 text-[10px] px-1.5 py-0 h-5 gap-1"
-                      >
-                        <Globe className="h-2.5 w-2.5" />
-                        Active
-                      </Badge>
-                    )}
-                    {link.hasPassword && (
-                      <Badge
-                        variant="outline"
-                        className="bg-amber-500/10 text-amber-500 border-amber-500/20 text-[10px] px-1.5 py-0 h-5 gap-1"
-                      >
-                        <Lock className="h-2.5 w-2.5" />
-                      </Badge>
-                    )}
-                    {link.maxDownloads && (
-                      <Badge
-                        variant="outline"
-                        className="bg-blue-500/10 text-blue-500 border-blue-500/20 text-[10px] px-1.5 py-0 h-5 gap-1"
-                      >
-                        <Download className="h-2.5 w-2.5" />
-                        {link.downloadCount}/{link.maxDownloads}
-                      </Badge>
-                    )}
-                    {link.expiresAt && !isExpired && (
-                      <Badge
-                        variant="outline"
-                        className="bg-blue-500/10 text-blue-500 border-blue-500/20 text-[10px] px-1.5 py-0 h-5 gap-1"
-                      >
-                        <Clock className="h-2.5 w-2.5" />
-                      </Badge>
-                    )}
-                  </div>
-
-                  {/* Actions */}
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={() => copyLink(link.shortId, link.file.name)}
-                    >
-                      {copiedId === link.shortId ? (
-                        <Check className="h-4 w-4 text-green-500" />
-                      ) : (
-                        <Copy className="h-4 w-4" />
-                      )}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={() =>
-                        window.open(
-                          `/share/${link.shortId}/${encodeURIComponent(link.file.name)}`,
-                          "_blank"
-                        )
-                      }
-                    >
-                      <ExternalLink className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                      onClick={() => deleteLink(link.id)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+                    <ExternalLink className="size-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Remove link"
+                    className="text-muted-foreground hover:bg-destructive/15 hover:text-danger"
+                    onClick={() => deleteLink(link.id)}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+              </div>
             );
           })}
-        </div>
+        </Panel>
       )}
     </div>
   );

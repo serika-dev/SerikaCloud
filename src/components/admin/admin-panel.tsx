@@ -1,87 +1,48 @@
-import { Users, HardDrive, FileImage, Share2 } from "lucide-react";
+import Link from "next/link";
+import { PageHeader, Panel, StatStrip } from "@/components/brand";
+import { formatBytes } from "@/lib/utils";
 
 interface AdminStats {
   userCount: number;
+  linkedCount: number;
   fileCount: number;
   shareLinkCount: number;
   totalBytes: number;
 }
 
-interface AdminPanelProps {
-  initialStats: AdminStats;
-}
-
-function formatBytes(bytes: number) {
-  if (bytes === 0) return "0 B";
-  const k = 1024;
-  const sizes = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
-}
-
-export function AdminPanel({ initialStats }: AdminPanelProps) {
+export function AdminPanel({ initialStats: s }: { initialStats: AdminStats }) {
   return (
-    <div className="space-y-8">
-      <div>
-        <h2 className="text-3xl font-black uppercase tracking-tighter">
-          <span className="text-zinc-900 dark:text-white">Admin </span>
-          <span className="text-violet-600 dark:text-[#8b5cf6]">Panel</span>
-        </h2>
-        <p className="text-sm text-zinc-500 dark:text-white/40 mt-1 font-medium">
-          System overview and statistics
-        </p>
-      </div>
+    <div className="space-y-10">
+      <PageHeader
+        title="Overview"
+        meta={`${s.userCount.toLocaleString()} ${s.userCount === 1 ? "account" : "accounts"} · ${s.linkedCount.toLocaleString()} signed in with Serika`}
+        actions={
+          <Link
+            href="/admin/users"
+            className="inline-flex h-10 items-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            Manage users
+          </Link>
+        }
+      />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <div className="bg-white dark:bg-[#0a0a0a] border border-zinc-200 dark:border-[#1a1a1a] p-6 relative overflow-hidden group shadow-sm">
-          <div className="absolute top-0 right-0 p-4 opacity-5 dark:opacity-10 group-hover:opacity-10 dark:group-hover:opacity-20 transition-opacity">
-            <Users className="w-24 h-24 text-violet-600 dark:text-[#8b5cf6]" />
-          </div>
-          <div className="relative z-10">
-            <h3 className="text-violet-600 dark:text-[#8b5cf6] font-bold uppercase tracking-wider text-xs mb-2">Total Users</h3>
-            <p className="text-4xl font-black text-zinc-900 dark:text-white">{initialStats.userCount.toLocaleString()}</p>
-          </div>
+      <StatStrip
+        stats={[
+          { label: "Accounts", value: s.userCount.toLocaleString() },
+          { label: "Storage in use", value: formatBytes(s.totalBytes) },
+          { label: "Files", value: s.fileCount.toLocaleString() },
+          { label: "Share links", value: s.shareLinkCount.toLocaleString() },
+        ]}
+      />
+
+      <Panel title="Sign-in" description="Everyone signs in with their Serika account (accounts.serika.dev).">
+        <div className="flex items-center justify-between gap-4 px-5 py-4 text-sm">
+          <span className="text-muted-foreground">Database</span>
+          <span className="inline-flex items-center gap-2">
+            <span className="size-1.5 rounded-full bg-ok" /> Connected
+          </span>
         </div>
-
-        <div className="bg-white dark:bg-[#0a0a0a] border border-zinc-200 dark:border-[#1a1a1a] p-6 relative overflow-hidden group shadow-sm">
-          <div className="absolute top-0 right-0 p-4 opacity-5 dark:opacity-10 group-hover:opacity-10 dark:group-hover:opacity-20 transition-opacity">
-            <HardDrive className="w-24 h-24 text-violet-600 dark:text-[#8b5cf6]" />
-          </div>
-          <div className="relative z-10">
-            <h3 className="text-violet-600 dark:text-[#8b5cf6] font-bold uppercase tracking-wider text-xs mb-2">Storage In Use</h3>
-            <p className="text-4xl font-black text-zinc-900 dark:text-white">{formatBytes(initialStats.totalBytes)}</p>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-[#0a0a0a] border border-zinc-200 dark:border-[#1a1a1a] p-6 relative overflow-hidden group shadow-sm">
-          <div className="absolute top-0 right-0 p-4 opacity-5 dark:opacity-10 group-hover:opacity-10 dark:group-hover:opacity-20 transition-opacity">
-            <FileImage className="w-24 h-24 text-violet-600 dark:text-[#8b5cf6]" />
-          </div>
-          <div className="relative z-10">
-            <h3 className="text-violet-600 dark:text-[#8b5cf6] font-bold uppercase tracking-wider text-xs mb-2">Total Files</h3>
-            <p className="text-4xl font-black text-zinc-900 dark:text-white">{initialStats.fileCount.toLocaleString()}</p>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-[#0a0a0a] border border-zinc-200 dark:border-[#1a1a1a] p-6 relative overflow-hidden group shadow-sm">
-          <div className="absolute top-0 right-0 p-4 opacity-5 dark:opacity-10 group-hover:opacity-10 dark:group-hover:opacity-20 transition-opacity">
-            <Share2 className="w-24 h-24 text-violet-600 dark:text-[#8b5cf6]" />
-          </div>
-          <div className="relative z-10">
-            <h3 className="text-violet-600 dark:text-[#8b5cf6] font-bold uppercase tracking-wider text-xs mb-2">Active Share Links</h3>
-            <p className="text-4xl font-black text-zinc-900 dark:text-white">{initialStats.shareLinkCount.toLocaleString()}</p>
-          </div>
-        </div>
-      </div>
-
-      <div className="bg-white dark:bg-[#0a0a0a] border border-zinc-200 dark:border-[#1a1a1a] p-8 shadow-sm relative overflow-hidden">
-         <h3 className="text-xl font-bold uppercase tracking-tight mb-4 text-zinc-900 dark:text-white">System Health</h3>
-         <div className="flex items-center gap-4 text-sm font-medium z-10 relative">
-           <div className="flex h-3 w-3 rounded-full bg-green-500 animate-pulse shadow-[0_0_10px_rgba(34,197,94,0.5)]" />
-           <span className="text-zinc-600 dark:text-white/60">PostgreSQL Database Connected Successfully</span>
-         </div>
-         <div className="absolute top-0 left-0 w-2 h-full bg-green-500/20" />
-      </div>
+      </Panel>
     </div>
   );
 }

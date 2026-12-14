@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -16,6 +16,8 @@ import { FilePreview } from "@/components/files/file-preview";
 import { ShareDialog } from "@/components/files/share-dialog";
 import { NewFolderDialog } from "@/components/files/new-folder-dialog";
 import { UploadZone } from "@/components/files/upload-zone";
+import { PageHeader } from "@/components/brand";
+import { moveItem } from "@/lib/move-client";
 
 interface FileData {
   id: string;
@@ -75,7 +77,11 @@ export function FileBrowser({ folderId, isRecent = false }: { folderId: string |
     } catch (e) {}
   };
 
+  // Only the latest request may update the list (fast typing in search, quick folder hops).
+  const requestSeq = useRef(0);
+
   const fetchFiles = useCallback(async () => {
+    const seq = ++requestSeq.current;
     try {
       const params = new URLSearchParams();
       if (folderId) params.set("folderId", folderId);
@@ -86,12 +92,13 @@ export function FileBrowser({ folderId, isRecent = false }: { folderId: string |
       if (!res.ok) throw new Error("Failed to fetch files");
 
       const data = await res.json();
-      setFiles(data.files);
-      setFolders(data.folders);
-    } catch (err) {
-      toast.error("Failed to load files");
+      if (seq !== requestSeq.current) return;
+      setFiles(Array.isArray(data.files) ? data.files : []);
+      setFolders(Array.isArray(data.folders) ? data.folders : []);
+    } catch {
+      if (seq === requestSeq.current) toast.error("Failed to load files");
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }, [folderId, searchQuery, isRecent]);
 
@@ -101,9 +108,9 @@ export function FileBrowser({ folderId, isRecent = false }: { folderId: string |
       return;
     }
     try {
-      const res = await fetch(`/api/folders/breadcrumbs?folderId=${folderId}`);
-      const data = await res.json();
-      setBreadcrumbs(data.breadcrumbs);
+      const res = await fetch(`/api/folders/breadcrumbs?folderId=${encodeURIComponent(folderId)}`);
+      const data = res.ok ? await res.json() : null;
+      setBreadcrumbs(Array.isArray(data?.breadcrumbs) ? data.breadcrumbs : []);
     } catch {
       setBreadcrumbs([]);
     }
@@ -136,70 +143,44 @@ export function FileBrowser({ folderId, isRecent = false }: { folderId: string |
   };
 
   const handleDropItem = async (type: string, id: string, targetFolderId: string | null) => {
+    if (type !== "file" && type !== "folder") return;
     try {
-      if (type === 'file') {
-        const res = await fetch(`/api/files/${id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ folderId: targetFolderId })
-        });
-        if (!res.ok) throw new Error();
-      } else if (type === 'folder') {
-        const res = await fetch(`/api/folders/${id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ parentId: targetFolderId })
-        });
-        if (!res.ok) throw new Error();
-      }
+      await moveItem(type, id, targetFolderId);
       handleRefresh();
-      toast.success("Moved successfully");
+      toast.success("Moved");
     } catch (err) {
-      toast.error("Failed to move item");
+      toast.error((err as Error).message);
     }
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header Container */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-violet-600/10 via-indigo-600/10 to-transparent p-6 sm:p-8 border border-muted-foreground/10">
-        <div className="absolute right-0 top-0 -mt-16 -mr-16 bg-gradient-to-br from-indigo-500/20 to-purple-600/20 w-64 h-64 rounded-full blur-3xl" />
-        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text text-transparent">
-              {isRecent ? "Recent Files" : searchQuery ? "Search Results" : folderId ? breadcrumbs[breadcrumbs.length - 1]?.name || "Folder" : "My Files"}
-            </h2>
-            <p className="text-sm text-muted-foreground mt-2 max-w-lg">
-              {isRecent 
-                ? "Your recently uploaded or modified files."
-                : searchQuery
-                ? `Results for "${searchQuery}"`
-                : "Manage your cloud files, share them securely, and organize your digital life."}
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            {!isRecent && (
-              <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setNewFolderOpen(true)}
-                  className="bg-background/50 backdrop-blur-sm"
-                >
-                  <FolderPlus className="mr-2 h-4 w-4" />
-                  New Folder
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => setShowUpload(!showUpload)}
-                  className="bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white shadow-lg shadow-indigo-500/20 transition-all hover:scale-105"
-                >
-                  <Upload className="mr-2 h-4 w-4" />
-                  Upload
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
+    <div className="space-y-8">
+      <PageHeader
+        title={isRecent ? "Recent" : searchQuery ? "Search" : folderId ? breadcrumbs[breadcrumbs.length - 1]?.name || "Folder" : "My Files"}
+        meta={
+          loading
+            ? "\u00a0"
+            : isRecent
+              ? "Your latest uploads"
+              : searchQuery
+                ? `${files.length + folders.length} results for “${searchQuery}”`
+                : `${folders.length} ${folders.length === 1 ? "folder" : "folders"} · ${files.length} ${files.length === 1 ? "file" : "files"}`
+        }
+        actions={
+          !isRecent && (
+            <>
+              <Button variant="outline" size="lg" onClick={() => setNewFolderOpen(true)}>
+                <FolderPlus className="size-4" />
+                New folder
+              </Button>
+              <Button size="lg" onClick={() => setShowUpload(!showUpload)}>
+                <Upload className="size-4" />
+                Upload
+              </Button>
+            </>
+          )
+        }
+      />
 
       {/* Upload zone */}
       {showUpload && (
@@ -208,7 +189,7 @@ export function FileBrowser({ folderId, isRecent = false }: { folderId: string |
 
       {/* Breadcrumbs + Search + View toggle */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        {!isRecent ? <Breadcrumbs items={breadcrumbs} onNavigate={handleNavigate} onDropItem={handleDropItem} /> : <div className="text-sm font-medium text-muted-foreground">Most recent uploads</div>}
+        {!isRecent ? <Breadcrumbs items={breadcrumbs} onNavigate={handleNavigate} onDropItem={handleDropItem} /> : <div />}
         <div className="flex items-center gap-2">
           <SearchBar onSearch={handleSearch} />
           <ViewToggle view={view} onViewChange={handleViewChange} />
@@ -220,7 +201,7 @@ export function FileBrowser({ folderId, isRecent = false }: { folderId: string |
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
           {Array.from({ length: 12 }).map((_, i) => (
             <div key={i} className="space-y-2">
-              <Skeleton className="h-32 w-full rounded-xl" />
+              <Skeleton className="aspect-[4/3] w-full rounded-lg" />
               <Skeleton className="h-4 w-3/4" />
               <Skeleton className="h-3 w-1/2" />
             </div>

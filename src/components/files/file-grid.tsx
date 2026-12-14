@@ -1,5 +1,7 @@
 "use client";
 
+import { FolderOpen } from "lucide-react";
+import { EmptyState } from "@/components/brand";
 import { FileCard, FolderCard } from "./file-card";
 
 interface FileData {
@@ -35,25 +37,16 @@ export function FileGrid({
 }: FileGridProps) {
   if (folders.length === 0 && files.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
-        <div className="rounded-full bg-muted p-4 mb-4">
-          <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={1.5}
-              d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"
-            />
-          </svg>
-        </div>
-        <p className="font-medium">No files or folders</p>
-        <p className="text-sm mt-1">Upload files or create a folder to get started</p>
-      </div>
+      <EmptyState
+        icon={<FolderOpen />}
+        title="This folder is empty"
+        hint="Upload files or make a folder. You can also drop files anywhere in the upload area."
+      />
     );
   }
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 md:gap-4">
       {folders.map((folder) => (
         <FolderCard
           key={`folder-${folder.id}`}

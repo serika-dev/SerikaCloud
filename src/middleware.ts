@@ -135,7 +135,9 @@ export default auth((req) => {
   const isAuthPage =
     pathname.startsWith("/login") || pathname.startsWith("/register");
   const isApiRoute = pathname.startsWith("/api");
-  const isShareRoute = pathname.startsWith("/share");
+  // Public: file share links (/share/…) and shared documents/presentations (/view/…).
+  const isShareRoute =
+    pathname.startsWith("/share/") || pathname.startsWith("/view/");
 
   const hostname = resolveHostname(req);
 
@@ -163,11 +165,11 @@ export default auth((req) => {
   }
 
   // ---- 3. Auth pages. ------------------------------------------------------
+  // Always served: the login page itself sends signed-in users on (it checks the
+  // session on the server, which also re-verifies it with Serika Accounts). The
+  // Edge runtime here only sees that a cookie decodes, so redirecting from here
+  // would loop with a session that accounts has since revoked.
   if (isAuthPage) {
-    if (isLoggedIn) {
-      // Drop the user into the app for the host they are actually on.
-      return NextResponse.redirect(new URL(subApp ? `/${subApp}` : "/", req.url));
-    }
     return NextResponse.next();
   }
 

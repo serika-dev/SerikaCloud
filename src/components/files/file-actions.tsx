@@ -205,42 +205,42 @@ export function FileActions({
         <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="h-8 w-8 text-white/40 hover:text-white hover:bg-white/5 rounded-full transition-colors" />}>
           <MoreHorizontal className="h-4 w-4" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56 bg-[#0a0a0c]/95 border-white/10 backdrop-blur-xl text-white/80 p-1.5 shadow-2xl rounded-xl">
+        <DropdownMenuContent align="end" className="w-56 bg-popover border-white/10 text-foreground p-1.5 shadow-2xl shadow-black/60 rounded-lg">
           {type === "file" && onPreview && (
             <DropdownMenuItem onClick={onPreview} className="rounded-lg focus:bg-white/5 focus:text-white transition-colors cursor-pointer py-2 px-3">
-              <Eye className="mr-3 h-4 w-4 text-violet-400" />
+              <Eye className="mr-3 h-4 w-4 text-violet" />
               Preview
             </DropdownMenuItem>
           )}
           {type === "file" && (
             <DropdownMenuItem onClick={handleDownload} className="rounded-lg focus:bg-white/5 focus:text-white transition-colors cursor-pointer py-2 px-3">
-              <Download className="mr-3 h-4 w-4 text-blue-400" />
+              <Download className="mr-3 h-4 w-4 text-violet" />
               Download
             </DropdownMenuItem>
           )}
           {type === "file" && onShare && (
             <DropdownMenuItem onClick={onShare} className="rounded-lg focus:bg-white/5 focus:text-white transition-colors cursor-pointer py-2 px-3">
-              <Share2 className="mr-3 h-4 w-4 text-emerald-400" />
+              <Share2 className="mr-3 h-4 w-4 text-violet" />
               Share
             </DropdownMenuItem>
           )}
 
           {/* Share as Torrent - available for both files and folders */}
-          <DropdownMenuItem onClick={handleTorrent} disabled={loading} className="rounded-lg focus:bg-white/5 focus:text-white transition-colors cursor-pointer py-2 px-3 text-orange-100 focus:text-orange-100">
-            <Magnet className="mr-3 h-4 w-4 text-orange-400" />
+          <DropdownMenuItem onClick={handleTorrent} disabled={loading} className="rounded-lg focus:bg-white/5 focus:text-white transition-colors cursor-pointer py-2 px-3">
+            <Magnet className="mr-3 h-4 w-4 text-violet" />
             {loading ? "Creating torrent..." : "Share as Torrent"}
           </DropdownMenuItem>
           
           {type === "folder" && (
             <DropdownMenuItem onClick={handleZip} disabled={loading} className="rounded-lg focus:bg-white/5 focus:text-white transition-colors cursor-pointer py-2 px-3 text-amber-100 focus:text-amber-100">
-              <Archive className="mr-3 h-4 w-4 text-amber-400" />
+              <Archive className="mr-3 h-4 w-4 text-warn" />
               {loading ? "Zipping..." : "Zip & Share"}
             </DropdownMenuItem>
           )}
 
           {isZip && (
-            <DropdownMenuItem onClick={handleUnzip} disabled={loading} className="rounded-lg focus:bg-white/5 focus:text-white transition-colors cursor-pointer py-2 px-3 text-indigo-100 focus:text-indigo-100">
-              <FolderIcon className="mr-3 h-4 w-4 text-indigo-400" />
+            <DropdownMenuItem onClick={handleUnzip} disabled={loading} className="rounded-lg focus:bg-white/5 focus:text-white transition-colors cursor-pointer py-2 px-3">
+              <FolderIcon className="mr-3 h-4 w-4 text-violet" />
               {loading ? "Extracting..." : "Extract ZIP"}
             </DropdownMenuItem>
           )}
@@ -254,7 +254,7 @@ export function FileActions({
           
           <DropdownMenuItem
             onClick={() => setDeleteOpen(true)}
-            className="rounded-lg focus:bg-red-500/10 text-red-400 focus:text-red-400 transition-colors cursor-pointer py-2 px-3"
+            className="rounded-lg focus:bg-red-500/10 text-danger focus:text-danger transition-colors cursor-pointer py-2 px-3"
           >
             <Trash2 className="mr-3 h-4 w-4" />
             Delete

@@ -117,7 +117,7 @@ export function FilePreview({ open, onOpenChange, file }: FilePreviewProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[95vw] sm:max-w-4xl max-h-[90vh] overflow-hidden p-0 bg-[#0a0a0c]/95 backdrop-blur-xl border-white/10 shadow-2xl rounded-2xl flex flex-col">
+      <DialogContent className="w-[95vw] sm:max-w-4xl max-h-[90vh] overflow-hidden p-0 bg-popover border-white/10 shadow-2xl shadow-black/60 rounded-xl flex flex-col">
         <DialogHeader className="p-4 flex flex-row items-center justify-between border-b border-white/5 pr-12 shrink-0">
           <DialogTitle className="text-sm font-semibold text-white/90 truncate max-w-[70%]">
             {displayFile.name}
