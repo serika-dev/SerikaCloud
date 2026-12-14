@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { requireOrgRole } from "@/lib/org";
+import {
+  RESERVED_MAIL_LOCAL_PARTS,
+  hasMinRole,
+  isUniqueConstraintError,
+  readJsonBody,
+  requireOrgRole,
+} from "@/lib/org";
 
 // GET — List group mailboxes, or get emails from a specific group mailbox
 export async function GET(
@@ -23,15 +29,27 @@ export async function GET(
   const mailboxId = searchParams.get("mailboxId");
   const folderType = searchParams.get("folder") || "inbox";
 
+  // Admins see every group mailbox; members only org-wide ones and those of
+  // groups they belong to.
+  const accessFilter = hasMinRole(membership.role, "ADMIN")
+    ? {}
+    : {
+        OR: [
+          { groupId: null },
+          { group: { members: { some: { userId: session.user.id } } } },
+        ],
+      };
+
   // If no mailboxId, list all group mailboxes
   if (!mailboxId) {
     const mailboxes = await prisma.groupMailbox.findMany({
-      where: { orgId },
+      where: { orgId, ...accessFilter },
       include: {
         group: { select: { id: true, name: true, color: true } },
         folders: true,
       },
       orderBy: { createdAt: "asc" },
+      take: 100,
     });
 
     // Get unread counts
@@ -51,12 +69,12 @@ export async function GET(
   }
 
   // Get emails for a specific group mailbox
-  const mailbox = await prisma.groupMailbox.findUnique({
-    where: { id: mailboxId },
+  const mailbox = await prisma.groupMailbox.findFirst({
+    where: { id: mailboxId, orgId, ...accessFilter },
     include: { folders: true },
   });
 
-  if (!mailbox || mailbox.orgId !== orgId) {
+  if (!mailbox) {
     return NextResponse.json({ error: "Mailbox not found" }, { status: 404 });
   }
 
@@ -105,10 +123,20 @@ export async function POST(
     return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
   }
 
-  const { address, displayName, groupId, autoReply } = await req.json();
-  if (!address) {
+  const body = await readJsonBody(req);
+  const { displayName, groupId, autoReply } = body || {};
+  if (!body?.address || typeof body.address !== "string") {
     return NextResponse.json({ error: "Address required" }, { status: 400 });
   }
+  if (
+    (displayName != null && typeof displayName !== "string") ||
+    (autoReply != null && typeof autoReply !== "string") ||
+    (groupId != null && typeof groupId !== "string")
+  ) {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+  // Normalise first so every uniqueness check below sees the stored form
+  const address = body.address.trim().toLowerCase();
 
   // Validate address format
   if (!/^[a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+\.[a-z]{2,}$/i.test(address)) {
@@ -116,10 +144,15 @@ export async function POST(
   }
 
   // Check the domain is owned by the org or is the platform domain
-  const domain = address.split("@")[1];
+  const [localPart, domain] = address.split("@");
   const MAIL_DOMAIN = process.env.MAIL_DOMAIN || "serika.pro";
 
-  if (domain !== MAIL_DOMAIN) {
+  if (domain === MAIL_DOMAIN) {
+    // Any user can create an org, so platform-domain role addresses stay reserved
+    if (RESERVED_MAIL_LOCAL_PARTS.includes(localPart.split("+")[0])) {
+      return NextResponse.json({ error: "This address is reserved" }, { status: 409 });
+    }
+  } else {
     const orgDomain = await prisma.orgDomain.findFirst({
       where: { orgId, domain, status: "ACTIVE" },
     });
@@ -158,27 +191,34 @@ export async function POST(
     }
   }
 
-  const mailbox = await prisma.groupMailbox.create({
-    data: {
-      orgId,
-      address: address.toLowerCase(),
-      displayName: displayName?.trim() || null,
-      groupId: groupId || null,
-      autoReply: autoReply?.trim() || null,
-      folders: {
-        create: [
-          { name: "Inbox", type: "inbox" },
-          { name: "Sent", type: "sent" },
-          { name: "Archive", type: "archive" },
-          { name: "Spam", type: "spam" },
-          { name: "Trash", type: "trash" },
-        ],
+  try {
+    const mailbox = await prisma.groupMailbox.create({
+      data: {
+        orgId,
+        address,
+        displayName: displayName?.trim().slice(0, 100) || null,
+        groupId: groupId || null,
+        autoReply: autoReply?.trim() || null,
+        folders: {
+          create: [
+            { name: "Inbox", type: "inbox" },
+            { name: "Sent", type: "sent" },
+            { name: "Archive", type: "archive" },
+            { name: "Spam", type: "spam" },
+            { name: "Trash", type: "trash" },
+          ],
+        },
       },
-    },
-    include: { folders: true, group: { select: { id: true, name: true } } },
-  });
+      include: { folders: true, group: { select: { id: true, name: true } } },
+    });
 
-  return NextResponse.json({ mailbox }, { status: 201 });
+    return NextResponse.json({ mailbox }, { status: 201 });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return NextResponse.json({ error: "Address already in use" }, { status: 409 });
+    }
+    throw error;
+  }
 }
 
 // PATCH — Update group mailbox settings
@@ -197,8 +237,15 @@ export async function PATCH(
     return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
   }
 
-  const { mailboxId, displayName, autoReply } = await req.json();
-  if (!mailboxId) {
+  const body = await readJsonBody(req);
+  const { mailboxId, displayName, autoReply } = body || {};
+  if (
+    (displayName != null && typeof displayName !== "string") ||
+    (autoReply != null && typeof autoReply !== "string")
+  ) {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+  if (!mailboxId || typeof mailboxId !== "string") {
     return NextResponse.json({ error: "mailboxId required" }, { status: 400 });
   }
 
@@ -210,7 +257,7 @@ export async function PATCH(
   const updated = await prisma.groupMailbox.update({
     where: { id: mailboxId },
     data: {
-      ...(displayName !== undefined && { displayName: displayName?.trim() || null }),
+      ...(displayName !== undefined && { displayName: displayName?.trim().slice(0, 100) || null }),
       ...(autoReply !== undefined && { autoReply: autoReply?.trim() || null }),
     },
   });

@@ -18,6 +18,15 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Dumps bucket contents and every mailbox address — platform admins only.
+  const me = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { isAdmin: true },
+  });
+  if (!me?.isAdmin) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const report: Record<string, any> = {};
 
   // 1. Config check
@@ -129,7 +138,7 @@ export async function GET() {
         report.sampleEmail = "No processable email found in bucket";
       }
     } catch (e: any) {
-      report.s3 = { error: e.message, stack: e.stack?.split("\n")[0] };
+      report.s3 = { error: e.message };
     }
   }
 
@@ -137,6 +146,8 @@ export async function GET() {
   try {
     const allMailboxes = await prisma.mailbox.findMany({
       select: { address: true, isPrimary: true },
+      orderBy: { createdAt: "desc" },
+      take: 200,
     });
     report.allMailboxAddresses = allMailboxes.map((m) => m.address);
   } catch (e: any) {

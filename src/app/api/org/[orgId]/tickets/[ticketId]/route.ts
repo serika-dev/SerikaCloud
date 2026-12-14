@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { requireOrgRole } from "@/lib/org";
+import { readJsonBody, requireOrgRole } from "@/lib/org";
 
 // GET — Get ticket with messages
 export async function GET(
@@ -29,6 +29,7 @@ export async function GET(
           author: { select: { id: true, name: true, email: true } },
         },
         orderBy: { createdAt: "asc" },
+        take: 500,
       },
     },
   });
@@ -56,8 +57,10 @@ export async function POST(
     return NextResponse.json({ error: "Not a member" }, { status: 403 });
   }
 
-  const { content, isInternal } = await req.json();
-  if (!content?.trim()) {
+  const body = await readJsonBody(req);
+  const content = body?.content;
+  const isInternal = body?.isInternal;
+  if (typeof content !== "string" || !content.trim()) {
     return NextResponse.json({ error: "Content required" }, { status: 400 });
   }
 

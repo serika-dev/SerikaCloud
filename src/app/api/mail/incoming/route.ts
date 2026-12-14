@@ -1,19 +1,50 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/db";
+import {
+  formatMailbox,
+  isValidEmailAddress,
+  resolvePersonalMessageId,
+  sanitizeHeaderValue,
+} from "@/lib/org";
+
+const MAX_RECIPIENTS = 100;
+
+/** Constant-time check of `Authorization: Bearer <MAIL_WEBHOOK_SECRET>`. */
+function isAuthorized(authHeader: string | null, secret: string): boolean {
+  if (!authHeader) return false;
+  // Hash both sides so the comparison is constant-time regardless of length.
+  const supplied = createHash("sha256").update(authHeader).digest();
+  const expected = createHash("sha256").update(`Bearer ${secret}`).digest();
+  return timingSafeEqual(supplied, expected);
+}
 
 // Webhook endpoint for receiving emails from an external MTA (e.g., Postal, Maddy)
 // The MTA should POST to this endpoint with the parsed email data
 // Supports: personal mailboxes, aliases, AND group mailboxes (org addresses)
 export async function POST(req: NextRequest) {
-  const authHeader = req.headers.get("authorization");
   const webhookSecret = process.env.MAIL_WEBHOOK_SECRET;
+  if (!webhookSecret) {
+    // Fail closed: without a secret anyone could inject mail into any mailbox.
+    console.error("MAIL_WEBHOOK_SECRET is not set — rejecting incoming mail webhook");
+    return NextResponse.json({ error: "Webhook not configured" }, { status: 503 });
+  }
 
-  if (webhookSecret && authHeader !== `Bearer ${webhookSecret}`) {
+  if (!isAuthorized(req.headers.get("authorization"), webhookSecret)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  let body: any;
   try {
-    const body = await req.json();
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  try {
     const {
       from,
       fromName,
@@ -28,19 +59,25 @@ export async function POST(req: NextRequest) {
       headers,
     } = body;
 
-    if (!to || !Array.isArray(to)) {
+    if (!to || !Array.isArray(to) || to.length > MAX_RECIPIENTS) {
       return NextResponse.json({ error: "Invalid recipients" }, { status: 400 });
     }
 
+    const addressOf = (v: any): string | null =>
+      typeof v === "string" ? v : typeof v?.address === "string" ? v.address : null;
+
     let delivered = 0;
-    const resolvedFrom = typeof from === "string" ? from : from?.address || "unknown";
-    const resolvedFromName = fromName || (typeof from === "object" ? from?.name : null);
-    const resolvedTo = to.map((t: any) => (typeof t === "string" ? t : t.address));
-    const resolvedCc = cc?.map((c: any) => (typeof c === "string" ? c : c.address)) || [];
+    const resolvedFrom = addressOf(from) || "unknown";
+    const rawFromName = fromName || (typeof from === "object" ? from?.name : null);
+    const resolvedFromName = typeof rawFromName === "string" ? rawFromName : null;
+    const resolvedTo = to.map(addressOf).filter((a: string | null): a is string => !!a);
+    const resolvedCc = Array.isArray(cc)
+      ? cc.map(addressOf).filter((a: string | null): a is string => !!a)
+      : [];
+    const resolvedMessageId = typeof messageId === "string" && messageId ? messageId : null;
+    const resolvedSubject = typeof subject === "string" && subject ? subject : "(No Subject)";
 
-    for (const recipient of to) {
-      const address = (typeof recipient === "string" ? recipient : recipient.address).toLowerCase();
-
+    for (const address of new Set(resolvedTo.map((a: string) => a.toLowerCase().trim()))) {
       // 1. Check personal mailbox
       let mailbox = await prisma.mailbox.findUnique({
         where: { address },
@@ -64,15 +101,16 @@ export async function POST(req: NextRequest) {
 
       if (mailbox) {
         const inboxFolder = mailbox.folders.find((f) => f.type === "inbox");
-        if (inboxFolder) {
+        const dedupe = await resolvePersonalMessageId(resolvedMessageId, mailbox.id);
+        if (inboxFolder && !dedupe.skip) {
           await prisma.email.create({
             data: {
-              messageId: messageId || null,
+              messageId: dedupe.messageId,
               fromAddress: resolvedFrom,
               fromName: resolvedFromName,
               toAddresses: resolvedTo,
               ccAddresses: resolvedCc,
-              subject: subject || "(No Subject)",
+              subject: resolvedSubject,
               bodyText: text || null,
               bodyHtml: html || null,
               mailboxId: mailbox.id,
@@ -95,15 +133,21 @@ export async function POST(req: NextRequest) {
 
       if (groupMailbox) {
         const inboxFolder = groupMailbox.folders.find((f: any) => f.type === "inbox");
-        if (inboxFolder) {
+        const groupMessageId = resolvedMessageId
+          ? `${resolvedMessageId}-group-${groupMailbox.id}`
+          : null;
+        const alreadyDelivered = groupMessageId
+          ? await prisma.groupEmail.findUnique({ where: { messageId: groupMessageId } })
+          : null;
+        if (inboxFolder && !alreadyDelivered) {
           await prisma.groupEmail.create({
             data: {
-              messageId: messageId ? `${messageId}-group-${groupMailbox.id}` : null,
+              messageId: groupMessageId,
               fromAddress: resolvedFrom,
               fromName: resolvedFromName,
               toAddresses: resolvedTo,
               ccAddresses: resolvedCc,
-              subject: subject || "(No Subject)",
+              subject: resolvedSubject,
               bodyText: text || null,
               bodyHtml: html || null,
               groupMailboxId: groupMailbox.id,
@@ -115,10 +159,14 @@ export async function POST(req: NextRequest) {
           });
           delivered++;
 
-          // Send auto-reply if configured
-          if (groupMailbox.autoReply && resolvedFrom !== address) {
+          // Send auto-reply if configured (never to automated senders — avoids mail loops)
+          if (
+            groupMailbox.autoReply &&
+            resolvedFrom.toLowerCase() !== address &&
+            shouldAutoReply(resolvedFrom, headers)
+          ) {
             // Auto-reply is handled asynchronously — fire and forget
-            sendAutoReply(groupMailbox.address, groupMailbox.displayName, resolvedFrom, groupMailbox.autoReply, subject).catch(() => {});
+            sendAutoReply(groupMailbox.address, groupMailbox.displayName, resolvedFrom, groupMailbox.autoReply, resolvedSubject).catch(() => {});
           }
         }
         continue;
@@ -141,15 +189,21 @@ export async function POST(req: NextRequest) {
 
           if (catchAll) {
             const inboxFolder = catchAll.folders.find((f: any) => f.type === "inbox");
-            if (inboxFolder) {
+            const catchAllMessageId = resolvedMessageId
+              ? `${resolvedMessageId}-catchall-${catchAll.id}`
+              : null;
+            const alreadyDelivered = catchAllMessageId
+              ? await prisma.groupEmail.findUnique({ where: { messageId: catchAllMessageId } })
+              : null;
+            if (inboxFolder && !alreadyDelivered) {
               await prisma.groupEmail.create({
                 data: {
-                  messageId: messageId ? `${messageId}-catchall-${catchAll.id}` : null,
+                  messageId: catchAllMessageId,
                   fromAddress: resolvedFrom,
                   fromName: resolvedFromName,
                   toAddresses: resolvedTo,
                   ccAddresses: resolvedCc,
-                  subject: subject || "(No Subject)",
+                  subject: resolvedSubject,
                   bodyText: text || null,
                   bodyHtml: html || null,
                   groupMailboxId: catchAll.id,
@@ -176,6 +230,28 @@ export async function POST(req: NextRequest) {
   }
 }
 
+// Don't auto-reply to bounces, lists or other auto-generated mail (RFC 3834).
+function shouldAutoReply(from: string, headers: unknown): boolean {
+  if (!isValidEmailAddress(from)) return false;
+  const local = from.split("@")[0].toLowerCase();
+  if (/^(mailer-daemon|postmaster|no-?reply|do-?not-?reply|bounces?)([+._-]|$)/.test(local)) {
+    return false;
+  }
+  if (headers && typeof headers === "object") {
+    const lookup = (name: string): string => {
+      for (const [k, v] of Object.entries(headers as Record<string, unknown>)) {
+        if (k.toLowerCase() === name) return String(v ?? "").toLowerCase();
+      }
+      return "";
+    };
+    const autoSubmitted = lookup("auto-submitted");
+    if (autoSubmitted && autoSubmitted !== "no") return false;
+    if (/^(bulk|list|junk)$/.test(lookup("precedence").trim())) return false;
+    if (lookup("list-id")) return false;
+  }
+  return true;
+}
+
 // Fire-and-forget auto-reply for group mailboxes
 async function sendAutoReply(
   fromAddress: string,
@@ -195,11 +271,14 @@ async function sendAutoReply(
     });
 
     await ses.send(new SendEmailCommand({
-      FromEmailAddress: fromName ? `"${fromName}" <${fromAddress}>` : fromAddress,
+      FromEmailAddress: formatMailbox(fromName, fromAddress),
       Destination: { ToAddresses: [toAddress] },
       Content: {
         Simple: {
-          Subject: { Data: `Re: ${originalSubject || "(No Subject)"}`, Charset: "UTF-8" },
+          Subject: {
+            Data: sanitizeHeaderValue(`Re: ${originalSubject || "(No Subject)"}`),
+            Charset: "UTF-8",
+          },
           Body: { Text: { Data: autoReplyText, Charset: "UTF-8" } },
         },
       },

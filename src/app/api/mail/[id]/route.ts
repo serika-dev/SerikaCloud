@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { readJsonBody } from "@/lib/org";
 
 export async function GET(
   _req: NextRequest,
@@ -55,7 +56,10 @@ export async function PATCH(
   }
 
   const { id } = await params;
-  const body = await req.json();
+  const body = await readJsonBody(req);
+  if (!body) {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
 
   const email = await prisma.email.findFirst({
     where: { id, mailbox: { userId: session.user.id } },
@@ -67,16 +71,14 @@ export async function PATCH(
 
   const updateData: any = {};
 
-  if (body.isRead !== undefined) updateData.isRead = body.isRead;
-  if (body.isStarred !== undefined) updateData.isStarred = body.isStarred;
+  if (body.isRead !== undefined) updateData.isRead = !!body.isRead;
+  if (body.isStarred !== undefined) updateData.isStarred = !!body.isStarred;
 
-  // Move to folder
-  if (body.folderType) {
-    const mailbox = await prisma.mailbox.findFirst({
-      where: { userId: session.user.id, isPrimary: true },
-      include: { folders: true },
+  // Move to folder (within the mailbox the email belongs to)
+  if (typeof body.folderType === "string" && body.folderType) {
+    const targetFolder = await prisma.mailFolder.findUnique({
+      where: { mailboxId_type: { mailboxId: email.mailboxId, type: body.folderType } },
     });
-    const targetFolder = mailbox?.folders.find((f) => f.type === body.folderType);
     if (targetFolder) {
       updateData.folderId = targetFolder.id;
     }
@@ -116,13 +118,10 @@ export async function DELETE(
     return NextResponse.json({ success: true, permanent: true });
   }
 
-  // Otherwise move to trash
-  const mailbox = await prisma.mailbox.findFirst({
-    where: { userId: session.user.id, isPrimary: true },
-    include: { folders: true },
+  // Otherwise move to trash (of the mailbox the email belongs to)
+  const trashFolder = await prisma.mailFolder.findUnique({
+    where: { mailboxId_type: { mailboxId: email.mailboxId, type: "trash" } },
   });
-
-  const trashFolder = mailbox?.folders.find((f) => f.type === "trash");
   if (trashFolder) {
     await prisma.email.update({
       where: { id },

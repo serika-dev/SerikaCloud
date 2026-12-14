@@ -3,6 +3,22 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import { nanoid } from "nanoid";
+import {
+  formatMailbox,
+  isValidEmailAddress,
+  readJsonBody,
+  sanitizeHeaderValue,
+} from "@/lib/org";
+
+// SES rejects more than 50 recipients per message.
+const MAX_RECIPIENTS = 50;
+
+function toAddressList(value: unknown): string[] | null {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) return null;
+  const list = value.map((v) => (typeof v === "string" ? v.trim() : v));
+  return list.every(isValidEmailAddress) ? (list as string[]) : null;
+}
 
 const ses = new SESv2Client({
   region: process.env.AWS_SES_REGION || "eu-west-1",
@@ -18,12 +34,39 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  const { to, cc, bcc, subject, bodyHtml, bodyText, inReplyTo, fromAddress, displayName } = body;
+  const body = await readJsonBody(req);
+  if (!body) {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  const { fromAddress, displayName } = body;
 
-  if (!to || !Array.isArray(to) || to.length === 0) {
+  const to = toAddressList(body.to);
+  const cc = toAddressList(body.cc);
+  const bcc = toAddressList(body.bcc);
+  if (!to || to.length === 0) {
     return NextResponse.json({ error: "Recipients required" }, { status: 400 });
   }
+  if (!cc || !bcc) {
+    return NextResponse.json({ error: "Invalid recipient address" }, { status: 400 });
+  }
+  if (to.length + cc.length + bcc.length > MAX_RECIPIENTS) {
+    return NextResponse.json(
+      { error: `At most ${MAX_RECIPIENTS} recipients per message` },
+      { status: 400 }
+    );
+  }
+
+  const subject =
+    typeof body.subject === "string" ? sanitizeHeaderValue(body.subject) : "";
+  const bodyHtml = typeof body.bodyHtml === "string" ? body.bodyHtml : "";
+  const bodyText = typeof body.bodyText === "string" ? body.bodyText : "";
+  // In-Reply-To goes into a raw header: only accept a single message id (no whitespace/CRLF).
+  const inReplyTo =
+    typeof body.inReplyTo === "string" &&
+    body.inReplyTo.trim().length <= 998 &&
+    /^<?[^<>\s]+>?$/.test(body.inReplyTo.trim())
+      ? body.inReplyTo.trim()
+      : null;
 
   const mailbox = await prisma.mailbox.findFirst({
     where: { userId: session.user.id, isPrimary: true },
@@ -42,10 +85,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Sent folder not found" }, { status: 500 });
   }
 
-  // Resolve sender: allow primary address or any alias, default to primary
-  const validAddresses = [mailbox.address, ...mailbox.aliases.map((a) => a.address)];
+  // Resolve sender: allow primary address or any platform-domain alias, default to primary
+  const mailDomain = process.env.MAIL_DOMAIN || "serika.pro";
+  const validAddresses = [
+    mailbox.address,
+    ...mailbox.aliases
+      .map((a) => a.address.toLowerCase())
+      .filter((a) => a.endsWith(`@${mailDomain}`)),
+  ];
   const senderAddress =
-    fromAddress && validAddresses.includes(fromAddress.toLowerCase())
+    typeof fromAddress === "string" && validAddresses.includes(fromAddress.toLowerCase())
       ? fromAddress.toLowerCase()
       : mailbox.address;
 
@@ -57,15 +106,16 @@ export async function POST(req: NextRequest) {
   }
 
   // Use provided displayName or default
-  const senderName = displayName?.trim() || defaultDisplayName;
+  const senderName =
+    (typeof displayName === "string" && displayName.trim()) || defaultDisplayName;
 
   try {
     const command = new SendEmailCommand({
-      FromEmailAddress: `"${senderName}" <${senderAddress}>`,
+      FromEmailAddress: formatMailbox(senderName, senderAddress),
       Destination: {
         ToAddresses: to,
-        CcAddresses: cc?.length ? cc : undefined,
-        BccAddresses: bcc?.length ? bcc : undefined,
+        CcAddresses: cc.length ? cc : undefined,
+        BccAddresses: bcc.length ? bcc : undefined,
       },
       Content: {
         Simple: {
@@ -95,10 +145,10 @@ export async function POST(req: NextRequest) {
       data: {
         messageId: messageId,
         fromAddress: senderAddress,
-        fromName: senderName,
+        fromName: sanitizeHeaderValue(senderName, 100),
         toAddresses: to,
-        ccAddresses: cc || [],
-        bccAddresses: bcc || [],
+        ccAddresses: cc,
+        bccAddresses: bcc,
         subject: subject || "(No Subject)",
         bodyText: bodyText || "",
         bodyHtml: bodyHtml || "",

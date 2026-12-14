@@ -245,10 +245,12 @@ function PropertiesPanel({
                   form.append("file", file);
                   try {
                     const res = await fetch("/api/present/upload-image", { method: "POST", body: form });
-                    if (!res.ok) throw new Error("Upload failed");
-                    const data = await res.json();
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) throw new Error(data.error || "Upload failed");
                     onUpdate({ src: data.url });
-                  } catch { /* toast handled in parent */ }
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Upload failed");
+                  }
                 };
                 input.click();
               }}
@@ -322,33 +324,92 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
     (el) => el.id === selectedElementId
   ) || null;
 
-  const saveTitle = async (newTitle: string) => {
-    setTitle(newTitle);
-    await fetch(`/api/present/${presentation.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: newTitle }),
-    });
+  // Latest presentation state, so async handlers (uploads, slow requests) never
+  // apply their change on top of a stale snapshot and drop newer edits.
+  const presentationRef = useRef(presentation);
+  presentationRef.current = presentation;
+
+  const commit = (next: PresentationData) => {
+    presentationRef.current = next;
+    onUpdate(next);
   };
 
-  const saveSlide = useCallback(async (slide: SlideData) => {
-    setSaving(true);
+  // Title: one request in flight at a time, always sending the newest value
+  const pendingTitle = useRef<string | null>(null);
+  const titleSaving = useRef(false);
+  const saveTitle = async (newTitle: string) => {
+    setTitle(newTitle);
+    pendingTitle.current = newTitle;
+    if (titleSaving.current) return;
+    titleSaving.current = true;
     try {
-      await fetch(`/api/present/${presentation.id}/slides`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          slideId: slide.id,
-          content: slide.content,
-          background: slide.background,
-          notes: slide.notes,
-          layout: slide.layout,
-        }),
-      });
+      while (pendingTitle.current !== null) {
+        const value = pendingTitle.current;
+        pendingTitle.current = null;
+        const res = await fetch(`/api/present/${presentation.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: value }),
+        });
+        if (!res.ok) throw new Error();
+      }
+    } catch {
+      toast.error("Failed to save title");
     } finally {
-      setSaving(false);
+      titleSaving.current = false;
     }
+  };
+
+  // Slides: per-slide save queue. Only one PATCH per slide is in flight and the
+  // newest state is sent next, so out-of-order responses can't overwrite newer
+  // content (e.g. while dragging, which updates on every mouse move).
+  const pendingSlides = useRef(new Map<string, SlideData>());
+  const runningSlides = useRef(new Set<string>());
+  const saveSlide = useCallback((slide: SlideData) => {
+    pendingSlides.current.set(slide.id, slide);
+    if (runningSlides.current.has(slide.id)) return;
+    runningSlides.current.add(slide.id);
+    setSaving(true);
+    (async () => {
+      try {
+        let next: SlideData | undefined;
+        while ((next = pendingSlides.current.get(slide.id))) {
+          pendingSlides.current.delete(slide.id);
+          const res = await fetch(`/api/present/${presentation.id}/slides`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              slideId: next.id,
+              content: next.content,
+              background: next.background,
+              notes: next.notes,
+              layout: next.layout,
+            }),
+          });
+          if (res.status === 404) break; // slide was deleted meanwhile
+          if (!res.ok) throw new Error();
+        }
+      } catch {
+        toast.error("Failed to save slide");
+      } finally {
+        runningSlides.current.delete(slide.id);
+        if (runningSlides.current.size === 0) setSaving(false);
+      }
+    })();
   }, [presentation.id]);
+
+  // Apply a change to one slide (by id) on top of the latest state and save it
+  const updateSlide = (slideId: string, change: (s: SlideData) => SlideData, persist = true) => {
+    const current = presentationRef.current;
+    const target = current.slides.find((s) => s.id === slideId);
+    if (!target) return;
+    const updatedSlide = change(target);
+    commit({
+      ...current,
+      slides: current.slides.map((s) => (s.id === slideId ? updatedSlide : s)),
+    });
+    if (persist) saveSlide(updatedSlide);
+  };
 
   const addSlide = async () => {
     const res = await fetch(`/api/present/${presentation.id}/slides`, {
@@ -358,50 +419,52 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
     });
     if (res.ok) {
       const newSlide = await res.json();
+      const current = presentationRef.current;
       const updated = {
-        ...presentation,
-        slides: [...slides, newSlide],
+        ...current,
+        slides: [...current.slides, newSlide],
       };
-      onUpdate(updated);
+      commit(updated);
       setActiveSlideIndex(updated.slides.length - 1);
       setSelectedElementId(null);
+    } else {
+      toast.error("Failed to add slide");
     }
   };
 
   const deleteSlide = async (slideId: string) => {
-    if (slides.length <= 1) return;
-    await fetch(`/api/present/${presentation.id}/slides?slideId=${slideId}`, {
+    if (presentationRef.current.slides.length <= 1) return;
+    const res = await fetch(`/api/present/${presentation.id}/slides?slideId=${encodeURIComponent(slideId)}`, {
       method: "DELETE",
     });
-    const updated = {
-      ...presentation,
-      slides: slides.filter((s) => s.id !== slideId),
-    };
-    onUpdate(updated);
-    setSelectedElementId(null);
-    if (activeSlideIndex >= updated.slides.length) {
-      setActiveSlideIndex(Math.max(0, updated.slides.length - 1));
+    if (!res.ok && res.status !== 404) {
+      toast.error("Failed to delete slide");
+      return;
     }
+    pendingSlides.current.delete(slideId);
+    const current = presentationRef.current;
+    const deletedIndex = current.slides.findIndex((s) => s.id === slideId);
+    const updated = {
+      ...current,
+      slides: current.slides.filter((s) => s.id !== slideId),
+    };
+    commit(updated);
+    setSelectedElementId(null);
+    setActiveSlideIndex((prev) => {
+      // Keep the same slide active when one before it is removed
+      const next = deletedIndex >= 0 && deletedIndex < prev ? prev - 1 : prev;
+      return Math.min(next, Math.max(0, updated.slides.length - 1));
+    });
   };
 
   const updateSlideContent = (elements: SlideElement[]) => {
     if (!activeSlide) return;
-    const updatedSlide = { ...activeSlide, content: { elements } };
-    const updatedSlides = slides.map((s, i) =>
-      i === activeSlideIndex ? updatedSlide : s
-    );
-    onUpdate({ ...presentation, slides: updatedSlides });
-    saveSlide(updatedSlide);
+    updateSlide(activeSlide.id, (s) => ({ ...s, content: { elements } }));
   };
 
   const updateSlideBackground = (bg: string) => {
     if (!activeSlide) return;
-    const updatedSlide = { ...activeSlide, background: bg };
-    const updatedSlides = slides.map((s, i) =>
-      i === activeSlideIndex ? updatedSlide : s
-    );
-    onUpdate({ ...presentation, slides: updatedSlides });
-    saveSlide(updatedSlide);
+    updateSlide(activeSlide.id, (s) => ({ ...s, background: bg }));
   };
 
   const addElement = (type: "text" | "image" | "shape", variant?: string) => {
@@ -431,11 +494,16 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
 
   const updateSelectedElement = (updates: Partial<SlideElement>) => {
     if (!activeSlide || !selectedElementId) return;
-    const elements = activeSlide.content?.elements || [];
-    const updated = elements.map((el) =>
-      el.id === selectedElementId ? { ...el, ...updates } : el
-    );
-    updateSlideContent(updated);
+    const elementId = selectedElementId;
+    // Resolved against the latest slide state: this also runs after an async image upload
+    updateSlide(activeSlide.id, (s) => ({
+      ...s,
+      content: {
+        elements: (s.content?.elements || []).map((el) =>
+          el.id === elementId ? { ...el, ...updates } : el
+        ),
+      },
+    }));
   };
 
   const deleteSelectedElement = () => {
@@ -458,13 +526,29 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
     setSelectedElementId(dupe.id);
   };
 
+  // Reorders are persisted in sequence so the last move always wins on the server
+  const reorderChain = useRef<Promise<void>>(Promise.resolve());
   const moveSlide = (index: number, direction: "up" | "down") => {
+    const current = presentationRef.current;
     const newIndex = direction === "up" ? index - 1 : index + 1;
-    if (newIndex < 0 || newIndex >= slides.length) return;
-    const newSlides = [...slides];
+    if (newIndex < 0 || newIndex >= current.slides.length) return;
+    const newSlides = [...current.slides];
     [newSlides[index], newSlides[newIndex]] = [newSlides[newIndex], newSlides[index]];
-    onUpdate({ ...presentation, slides: newSlides });
+    commit({ ...current, slides: newSlides });
     setActiveSlideIndex(newIndex);
+    const slideIds = newSlides.map((s) => s.id);
+    reorderChain.current = reorderChain.current.then(async () => {
+      try {
+        const res = await fetch(`/api/present/${presentation.id}/slides`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ slideIds }),
+        });
+        if (!res.ok) throw new Error();
+      } catch {
+        toast.error("Failed to save slide order");
+      }
+    });
   };
 
   // ─── Export ──────────────────────────────────────────────────────────
@@ -482,11 +566,12 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
     try {
       const text = await file.text();
       const data = JSON.parse(text);
-      if (data.format !== "sppt" || !data.slides) {
+      if (data?.format !== "sppt" || !Array.isArray(data.slides)) {
         toast.error("Invalid .sppt file");
         return;
       }
       // Create slides from import
+      const created: SlideData[] = [];
       for (const imported of data.slides) {
         const res = await fetch(`/api/present/${presentation.id}/slides`, {
           method: "POST",
@@ -499,12 +584,16 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
           }),
         });
         if (res.ok) {
-          const newSlide = await res.json();
-          presentation.slides.push(newSlide);
+          created.push(await res.json());
         }
       }
-      onUpdate({ ...presentation });
-      toast.success(`Imported ${data.slides.length} slides`);
+      const current = presentationRef.current;
+      commit({ ...current, slides: [...current.slides, ...created] });
+      if (created.length === data.slides.length) {
+        toast.success(`Imported ${created.length} slides`);
+      } else {
+        toast.error(`Imported ${created.length} of ${data.slides.length} slides`);
+      }
     } catch {
       toast.error("Failed to import file");
     }
@@ -863,13 +952,13 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
               <textarea
                 value={activeSlide.notes || ""}
                 onChange={(e) => {
-                  const updatedSlide = { ...activeSlide, notes: e.target.value };
-                  const updatedSlides = slides.map((s, i) =>
-                    i === activeSlideIndex ? updatedSlide : s
-                  );
-                  onUpdate({ ...presentation, slides: updatedSlides });
+                  const notes = e.target.value;
+                  updateSlide(activeSlide.id, (s) => ({ ...s, notes }), false);
                 }}
-                onBlur={() => activeSlide && saveSlide(activeSlide)}
+                onBlur={() => {
+                  const latest = presentationRef.current.slides.find((s) => s.id === activeSlide.id);
+                  if (latest) saveSlide(latest);
+                }}
                 placeholder="Speaker notes..."
                 className="w-full h-16 resize-none text-xs bg-transparent outline-none placeholder:text-muted-foreground"
               />

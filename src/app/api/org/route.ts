@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { isUniqueConstraintError, readJsonBody, requireOrgRole } from "@/lib/org";
 
 // GET — List user's organizations
 export async function GET(req: NextRequest) {
@@ -40,10 +41,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { name, slug, description } = await req.json();
+  const body = await readJsonBody(req);
+  const { name, slug, description } = body || {};
 
-  if (!name || !slug) {
+  if (!name || !slug || typeof name !== "string" || typeof slug !== "string" || !name.trim()) {
     return NextResponse.json({ error: "Name and slug are required" }, { status: 400 });
+  }
+  if (description != null && typeof description !== "string") {
+    return NextResponse.json({ error: "Invalid description" }, { status: 400 });
   }
 
   // Validate slug format
@@ -67,22 +72,30 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "This slug is already taken" }, { status: 409 });
   }
 
-  const org = await prisma.organization.create({
-    data: {
-      name: name.trim(),
-      slug: cleanSlug,
-      description: description?.trim() || null,
-      members: {
-        create: {
-          userId: session.user.id,
-          role: "OWNER",
+  let org;
+  try {
+    org = await prisma.organization.create({
+      data: {
+        name: name.trim().slice(0, 100),
+        slug: cleanSlug,
+        description: description?.trim().slice(0, 1000) || null,
+        members: {
+          create: {
+            userId: session.user.id,
+            role: "OWNER",
+          },
         },
       },
-    },
-    include: {
-      members: { include: { user: { select: { id: true, name: true, email: true } } } },
-    },
-  });
+      include: {
+        members: { include: { user: { select: { id: true, name: true, email: true } } } },
+      },
+    });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return NextResponse.json({ error: "This slug is already taken" }, { status: 409 });
+    }
+    throw error;
+  }
 
   return NextResponse.json({ organization: org }, { status: 201 });
 }
@@ -94,25 +107,39 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { orgId, name, description, avatarUrl } = await req.json();
-  if (!orgId) {
+  const body = await readJsonBody(req);
+  const { orgId, name, description, avatarUrl } = body || {};
+  if (!orgId || typeof orgId !== "string") {
     return NextResponse.json({ error: "orgId required" }, { status: 400 });
   }
 
-  const membership = await prisma.orgMember.findUnique({
-    where: { orgId_userId: { orgId, userId: session.user.id } },
-  });
-
-  if (!membership || membership.role === "MEMBER") {
+  const membership = await requireOrgRole(session.user.id, orgId, "ADMIN");
+  if (!membership) {
     return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
+  }
+
+  if (name !== undefined && (typeof name !== "string" || !name.trim())) {
+    return NextResponse.json({ error: "Invalid name" }, { status: 400 });
+  }
+  if (description !== undefined && description !== null && typeof description !== "string") {
+    return NextResponse.json({ error: "Invalid description" }, { status: 400 });
+  }
+  // Only http(s) image URLs (no javascript:/data: payloads)
+  if (
+    avatarUrl !== undefined &&
+    avatarUrl !== null &&
+    avatarUrl !== "" &&
+    (typeof avatarUrl !== "string" || !/^https?:\/\/[^\s]+$/i.test(avatarUrl) || avatarUrl.length > 2048)
+  ) {
+    return NextResponse.json({ error: "Invalid avatar URL" }, { status: 400 });
   }
 
   const updated = await prisma.organization.update({
     where: { id: orgId },
     data: {
-      ...(name !== undefined && { name: name.trim() }),
-      ...(description !== undefined && { description: description?.trim() || null }),
-      ...(avatarUrl !== undefined && { avatarUrl }),
+      ...(name !== undefined && { name: name.trim().slice(0, 100) }),
+      ...(description !== undefined && { description: description?.trim().slice(0, 1000) || null }),
+      ...(avatarUrl !== undefined && { avatarUrl: avatarUrl || null }),
     },
   });
 
@@ -132,11 +159,9 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "orgId required" }, { status: 400 });
   }
 
-  const membership = await prisma.orgMember.findUnique({
-    where: { orgId_userId: { orgId, userId: session.user.id } },
-  });
+  const membership = await requireOrgRole(session.user.id, orgId, "OWNER");
 
-  if (!membership || membership.role !== "OWNER") {
+  if (!membership) {
     return NextResponse.json({ error: "Only the owner can delete an organization" }, { status: 403 });
   }
 

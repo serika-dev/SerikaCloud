@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { requireOrgRole } from "@/lib/org";
+import { isUniqueConstraintError, readJsonBody, requireOrgRole } from "@/lib/org";
 import { promises as dns } from "dns";
 
 const MAIL_DOMAIN = process.env.MAIL_DOMAIN || "serika.pro";
@@ -46,8 +46,9 @@ export async function POST(
     return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
   }
 
-  const { domain } = await req.json();
-  if (!domain) {
+  const body = await readJsonBody(req);
+  const domain = body?.domain;
+  if (!domain || typeof domain !== "string") {
     return NextResponse.json({ error: "Domain required" }, { status: 400 });
   }
 
@@ -57,9 +58,9 @@ export async function POST(
     return NextResponse.json({ error: "Invalid domain format" }, { status: 400 });
   }
 
-  // Block platform domains
+  // Block platform domains (and their subdomains)
   const blocked = [MAIL_DOMAIN, "serika.dev", "serika.email", "serika.pro"];
-  if (blocked.includes(cleanDomain)) {
+  if (blocked.some((b) => cleanDomain === b || cleanDomain.endsWith(`.${b}`))) {
     return NextResponse.json({ error: "Cannot add platform domains" }, { status: 400 });
   }
 
@@ -69,12 +70,20 @@ export async function POST(
     return NextResponse.json({ error: "Domain already registered" }, { status: 409 });
   }
 
-  const orgDomain = await prisma.orgDomain.create({
-    data: {
-      orgId,
-      domain: cleanDomain,
-    },
-  });
+  let orgDomain;
+  try {
+    orgDomain = await prisma.orgDomain.create({
+      data: {
+        orgId,
+        domain: cleanDomain,
+      },
+    });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return NextResponse.json({ error: "Domain already registered" }, { status: 409 });
+    }
+    throw error;
+  }
 
   return NextResponse.json({
     domain: orgDomain,
@@ -98,8 +107,9 @@ export async function PATCH(
     return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
   }
 
-  const { domainId } = await req.json();
-  if (!domainId) {
+  const body = await readJsonBody(req);
+  const domainId = body?.domainId;
+  if (!domainId || typeof domainId !== "string") {
     return NextResponse.json({ error: "domainId required" }, { status: 400 });
   }
 

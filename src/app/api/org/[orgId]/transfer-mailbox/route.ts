@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
+import { isUniqueConstraintError, readJsonBody } from "@/lib/org";
 
 // POST — Transfer personal mailbox to org group mailbox
 // RESTRICTION: Org members CANNOT do this. Only individuals (non-org members) can.
@@ -30,8 +31,8 @@ export async function POST(
     );
   }
 
-  // Verify user is at least trying to transfer to an org where they have some access
-  // (they should have been invited or have a pending invite)
+  // The user must have been invited to the target org (pending, unexpired invite
+  // for their email) — otherwise anyone could push group mailboxes into any org.
   const targetOrg = await prisma.organization.findUnique({
     where: { id: orgId },
     select: { id: true, name: true },
@@ -41,11 +42,56 @@ export async function POST(
     return NextResponse.json({ error: "Organization not found" }, { status: 404 });
   }
 
-  const { address, displayName, groupId, autoReply } = await req.json();
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { email: true },
+  });
+  const pendingInvite = user
+    ? await prisma.orgInvite.findFirst({
+        where: {
+          orgId,
+          email: { equals: user.email.trim(), mode: "insensitive" },
+          acceptedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        select: { id: true },
+      })
+    : null;
+  if (!pendingInvite) {
+    return NextResponse.json(
+      { error: "You need a pending invite to this organization to transfer a mailbox" },
+      { status: 403 }
+    );
+  }
+
+  const body = await readJsonBody(req);
+  const { displayName, groupId, autoReply } = body || {};
 
   // Must provide the address to transfer
-  if (!address) {
+  if (!body?.address || typeof body.address !== "string") {
     return NextResponse.json({ error: "Address required" }, { status: 400 });
+  }
+  if (
+    (displayName != null && typeof displayName !== "string") ||
+    (autoReply != null && typeof autoReply !== "string") ||
+    (groupId != null && typeof groupId !== "string")
+  ) {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+  const address = body.address.trim().toLowerCase();
+
+  // A target group must belong to this org and not already have a mailbox
+  if (groupId) {
+    const group = await prisma.userGroup.findUnique({
+      where: { id: groupId },
+      include: { mailbox: { select: { id: true } } },
+    });
+    if (!group || group.orgId !== orgId) {
+      return NextResponse.json({ error: "Group not found" }, { status: 404 });
+    }
+    if (group.mailbox) {
+      return NextResponse.json({ error: "Group already has a mailbox" }, { status: 409 });
+    }
   }
 
   // Get user's personal mailbox
@@ -59,10 +105,8 @@ export async function POST(
   }
 
   // Check if the address matches their personal mailbox or one of their aliases
-  const isPrimaryAddress = personalMailbox.address.toLowerCase() === address.toLowerCase();
-  const isAlias = personalMailbox.aliases.some(
-    (a) => a.address.toLowerCase() === address.toLowerCase()
-  );
+  const isPrimaryAddress = personalMailbox.address.toLowerCase() === address;
+  const isAlias = personalMailbox.aliases.some((a) => a.address.toLowerCase() === address);
 
   if (!isPrimaryAddress && !isAlias) {
     return NextResponse.json(
@@ -98,25 +142,33 @@ export async function POST(
   // But we should probably keep the personal mailbox for login purposes
 
   // Create the group mailbox
-  const groupMailbox = await prisma.groupMailbox.create({
-    data: {
-      orgId,
-      address: address.toLowerCase(),
-      displayName: displayName?.trim() || personalMailbox.displayName || null,
-      groupId: groupId || null,
-      autoReply: autoReply?.trim() || null,
-      folders: {
-        create: [
-          { name: "Inbox", type: "inbox" },
-          { name: "Sent", type: "sent" },
-          { name: "Archive", type: "archive" },
-          { name: "Spam", type: "spam" },
-          { name: "Trash", type: "trash" },
-        ],
+  let groupMailbox;
+  try {
+    groupMailbox = await prisma.groupMailbox.create({
+      data: {
+        orgId,
+        address,
+        displayName: displayName?.trim().slice(0, 100) || personalMailbox.displayName || null,
+        groupId: groupId || null,
+        autoReply: autoReply?.trim() || null,
+        folders: {
+          create: [
+            { name: "Inbox", type: "inbox" },
+            { name: "Sent", type: "sent" },
+            { name: "Archive", type: "archive" },
+            { name: "Spam", type: "spam" },
+            { name: "Trash", type: "trash" },
+          ],
+        },
       },
-    },
-    include: { folders: true },
-  });
+      include: { folders: true },
+    });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return NextResponse.json({ error: "Address already in use as group mailbox" }, { status: 409 });
+    }
+    throw error;
+  }
 
   // Move emails from personal inbox to group inbox if it's the primary address
   if (isPrimaryAddress) {
@@ -168,7 +220,7 @@ export async function POST(
   // If it's an alias, delete it from personal
   if (isAlias) {
     await prisma.emailAlias.deleteMany({
-      where: { mailboxId: personalMailbox.id, address },
+      where: { mailboxId: personalMailbox.id, address: { equals: address, mode: "insensitive" } },
     });
   }
 

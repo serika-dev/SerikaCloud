@@ -30,12 +30,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json().catch(() => ({}));
+  const raw = await req.json().catch(() => null);
+  const body = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
 
   const presentation = await prisma.presentation.create({
     data: {
-      title: body.title || "Untitled Presentation",
-      theme: body.theme || "default",
+      title: typeof body.title === "string" && body.title.trim() ? body.title : "Untitled Presentation",
+      theme: typeof body.theme === "string" && body.theme ? body.theme : "default",
       userId: session.user.id,
       slides: {
         create: [

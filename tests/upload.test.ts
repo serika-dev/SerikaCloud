@@ -23,6 +23,7 @@ let existingFileBytes = BigInt(0);
 let nextUploadId = 0;
 let transactionTail = Promise.resolve();
 const files = new Map<string, FileRecord>();
+const folders = new Map<string, { id: string; name: string; userId: string; parentId: string | null }>();
 const multipart = new Map<string, Part[]>();
 const objects = new Map<string, number>();
 
@@ -81,12 +82,32 @@ const database = {
     }),
   },
   folder: {
-    findFirst: mock(async () => folderExists ? { id: "folder-1", userId } : null),
+    findFirst: mock(async (args?: { where?: { id?: string; userId?: string } }) => {
+      if (folders.size) {
+        const folder = folders.get(args?.where?.id ?? "");
+        return folder && folder.userId === args?.where?.userId ? folder : null;
+      }
+      return folderExists ? { id: "folder-1", userId } : null;
+    }),
+    update: mock(async (args: { where: { id: string }; data: { parentId?: string | null; name?: string } }) => {
+      const folder = { ...folders.get(args.where.id)!, ...args.data };
+      folders.set(folder.id, folder);
+      return folder;
+    }),
+    deleteMany: mock(async () => ({ count: 0 })),
   },
   file: {
     aggregate: mock(async () => ({ _sum: { size: [...files.values()].reduce((sum, file) => sum + file.size, existingFileBytes) } })),
     findUnique: mock(async (args: { where: { b2Key: string } }) => files.get(args.where.b2Key) || null),
-    findFirst: mock(async (args: { where: { b2Key: string } }) => files.get(args.where.b2Key) || null),
+    findFirst: mock(async (args: { where: { b2Key?: string; id?: string; userId?: string } }) => {
+      if (args.where.id) return [...files.values()].find((file) => file.id === args.where.id && file.userId === args.where.userId) || null;
+      return files.get(args.where.b2Key ?? "") || null;
+    }),
+    deleteMany: mock(async (args: { where: { id: string; userId: string } }) => {
+      const file = [...files.values()].find((record) => record.id === args.where.id && record.userId === args.where.userId);
+      if (file) files.delete(file.b2Key);
+      return { count: file ? 1 : 0 };
+    }),
     create: mock(async (args: { data: Omit<FileRecord, "id" | "createdAt"> }) => {
       if (files.has(args.data.b2Key)) throw Object.assign(new Error("Duplicate key"), { code: "P2002" });
       const file = { ...args.data, id: `file-${files.size + 1}`, createdAt: new Date() };
@@ -130,6 +151,9 @@ mock.module("../src/lib/storage", () => ({
   uploadFileToB2: storage.uploadFile,
   getFileHead: storage.getFileHead,
   deleteFileFromB2: storage.deleteFile,
+  getFileFromB2: mock(async () => ({ body: null })),
+  contentDisposition: (type: string, name: string) => `${type}; filename="${name}"`,
+  untrustedContentHeaders: () => ({}),
 }));
 
 const { POST: initialize } = await import("../src/app/api/files/upload/init/route");
@@ -137,6 +161,9 @@ const { PUT: uploadPart } = await import("../src/app/api/files/upload/part/route
 const { POST: complete } = await import("../src/app/api/files/upload/complete/route");
 const { DELETE: abort } = await import("../src/app/api/files/upload/abort/route");
 const { POST: legacyUpload } = await import("../src/app/api/files/upload/route");
+const { DELETE: deleteFile } = await import("../src/app/api/files/[id]/[...filename]/route");
+const { DELETE: deleteFolder, PATCH: updateFolder } = await import("../src/app/api/folders/[id]/route");
+const { cleanItemName, zipEntrySegments } = await import("../src/lib/uploads");
 
 function jsonRequest(path: string, body: unknown, method = "POST") {
   return new Request(`http://localhost/api/files/upload/${path}`, {
@@ -175,6 +202,7 @@ beforeEach(() => {
   nextUploadId = 0;
   transactionTail = Promise.resolve();
   files.clear();
+  folders.clear();
   multipart.clear();
   objects.clear();
   for (const operation of Object.values(storage)) operation.mockClear();
@@ -448,5 +476,82 @@ describe("single-request compatibility", () => {
     expect(files.size).toBe(0);
     expect(storageUsed).toBe(BigInt(0));
     expect(storage.deleteFile).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("deleting files and folders", () => {
+  async function storeFile() {
+    const response = await legacyUpload(new Request("http://localhost/api/files/upload", {
+      method: "POST",
+      headers: { "X-File-Name": "a.txt", "X-File-Size": "3", "Content-Length": "3" },
+      body: new Uint8Array([1, 2, 3]),
+    }));
+    expect(response.status).toBe(201);
+    return await response.json() as { id: string };
+  }
+  const params = <T>(value: T) => ({ params: Promise.resolve(value) });
+  const request = (method: string, body?: unknown) => new Request("http://localhost/api", {
+    method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
+  }) as never;
+
+  test("deleting a file releases its quota once and cannot touch another user's file", async () => {
+    const { id } = await storeFile();
+    expect(storageUsed).toBe(BigInt(3));
+
+    userId = "user-2";
+    expect((await deleteFile(request("DELETE"), params({ id, filename: ["a.txt"] }))).status).toBe(404);
+    expect(storage.deleteFile).not.toHaveBeenCalled();
+
+    userId = "user-1";
+    expect((await deleteFile(request("DELETE"), params({ id, filename: ["a.txt"] }))).status).toBe(200);
+    expect(storageUsed).toBe(BigInt(0));
+    expect(objects.size).toBe(0);
+    expect((await deleteFile(request("DELETE"), params({ id, filename: ["a.txt"] }))).status).toBe(404);
+    expect(storageUsed).toBe(BigInt(0));
+  });
+
+  test("another user's folder is rejected before any stored file is deleted", async () => {
+    folders.set("victim", { id: "victim", name: "Victim", userId: "user-2", parentId: null });
+    const response = await deleteFolder(request("DELETE"), params({ id: "victim" }));
+    expect(response.status).toBe(404);
+    expect(storage.deleteFile).not.toHaveBeenCalled();
+    expect(prisma.folder.deleteMany).not.toHaveBeenCalled();
+  });
+
+  test("a folder cannot be moved into its own descendant", async () => {
+    folders.set("a", { id: "a", name: "A", userId: "user-1", parentId: null });
+    folders.set("b", { id: "b", name: "B", userId: "user-1", parentId: "a" });
+    folders.set("c", { id: "c", name: "C", userId: "user-1", parentId: "b" });
+    expect((await updateFolder(request("PATCH", { parentId: "c" }), params({ id: "a" }))).status).toBe(400);
+    expect(folders.get("a")!.parentId).toBeNull();
+    expect((await updateFolder(request("PATCH", { parentId: "a" }), params({ id: "c" }))).status).toBe(200);
+    expect(folders.get("c")!.parentId).toBe("a");
+  });
+
+  test("invalid JSON and names are rejected with 400", async () => {
+    folders.set("a", { id: "a", name: "A", userId: "user-1", parentId: null });
+    const invalid = new Request("http://localhost/api", { method: "PATCH", body: "{" }) as never;
+    expect((await updateFolder(invalid, params({ id: "a" }))).status).toBe(400);
+    expect((await updateFolder(request("PATCH", { name: "  " }), params({ id: "a" }))).status).toBe(400);
+  });
+});
+
+describe("name and archive path validation", () => {
+  test("cleanItemName trims and rejects empty, long or control-character names", () => {
+    expect(cleanItemName("  Photos ")).toBe("Photos");
+    expect(cleanItemName("")).toBeNull();
+    expect(cleanItemName("a\nb")).toBeNull();
+    expect(cleanItemName("x".repeat(256))).toBeNull();
+    expect(cleanItemName(42)).toBeNull();
+  });
+
+  test("zipEntrySegments refuses entries that escape the extraction folder", () => {
+    expect(zipEntrySegments("docs/./a/report.txt")).toEqual(["docs", "a", "report.txt"]);
+    expect(zipEntrySegments("docs\\windows\\file.txt")).toEqual(["docs", "windows", "file.txt"]);
+    expect(zipEntrySegments("../../etc/passwd")).toBeNull();
+    expect(zipEntrySegments("a/../../b.txt")).toBeNull();
+    expect(zipEntrySegments("/etc/passwd")).toBeNull();
+    expect(zipEntrySegments("C:/Windows/evil.dll")).toBeNull();
+    expect(zipEntrySegments("")).toBeNull();
   });
 });

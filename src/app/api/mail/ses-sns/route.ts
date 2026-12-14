@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createVerify } from "node:crypto";
 import { S3Client, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { simpleParser } from "mailparser";
 import { prisma } from "@/lib/db";
+import { resolvePersonalMessageId } from "@/lib/org";
 
 // SNS webhook handler for SES notifications
 // SES can notify via SNS when emails arrive in S3
@@ -26,9 +28,87 @@ interface SNSMessage {
   SigningCertURL?: string;
   SubscribeURL?: string;
   UnsubscribeURL?: string;
+  Token?: string;
+}
+
+// ─── SNS signature verification ─────────────────────────────────────────────
+// https://docs.aws.amazon.com/sns/latest/dg/sns-verify-signature-of-message.html
+
+// Comma-separated list of SNS topic ARNs allowed to call this endpoint.
+const ALLOWED_TOPIC_ARNS = (process.env.SES_SNS_TOPIC_ARN || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const certCache = new Map<string, string>();
+
+/** Only https://sns.<region>.amazonaws.com(.cn)/…pem may be fetched (no SSRF). */
+function isTrustedSnsUrl(raw: string | undefined, pemOnly: boolean): boolean {
+  if (!raw) return false;
+  try {
+    const url = new URL(raw);
+    return (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      (url.port === "" || url.port === "443") &&
+      /^sns\.[a-z0-9-]+\.amazonaws\.com(\.cn)?$/.test(url.hostname) &&
+      (!pemOnly || url.pathname.endsWith(".pem"))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function stringToSign(msg: SNSMessage): string | null {
+  const keys =
+    msg.Type === "Notification"
+      ? ["Message", "MessageId", "Subject", "Timestamp", "TopicArn", "Type"]
+      : msg.Type === "SubscriptionConfirmation" || msg.Type === "UnsubscribeConfirmation"
+        ? ["Message", "MessageId", "SubscribeURL", "Timestamp", "Token", "TopicArn", "Type"]
+        : null;
+  if (!keys) return null;
+  let out = "";
+  for (const key of keys) {
+    const value = msg[key as keyof SNSMessage];
+    if (value === undefined || value === null) {
+      if (key === "Subject") continue; // Subject is optional for notifications
+      return null;
+    }
+    if (typeof value !== "string") return null;
+    out += `${key}\n${value}\n`;
+  }
+  return out;
+}
+
+async function verifySnsSignature(msg: SNSMessage): Promise<boolean> {
+  if (!msg.Signature || !isTrustedSnsUrl(msg.SigningCertURL, true)) return false;
+  const algorithm =
+    msg.SignatureVersion === "1" ? "RSA-SHA1" : msg.SignatureVersion === "2" ? "RSA-SHA256" : null;
+  if (!algorithm) return false;
+  const payload = stringToSign(msg);
+  if (!payload) return false;
+
+  const certUrl = msg.SigningCertURL!;
+  let cert = certCache.get(certUrl);
+  if (!cert) {
+    const res = await fetch(certUrl, { redirect: "error", signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return false;
+    cert = await res.text();
+    if (!cert.includes("BEGIN CERTIFICATE")) return false;
+    if (certCache.size > 20) certCache.clear();
+    certCache.set(certUrl, cert);
+  }
+
+  try {
+    return createVerify(algorithm).update(payload, "utf8").verify(cert, msg.Signature, "base64");
+  } catch {
+    return false;
+  }
 }
 
 interface SESNotification {
+  notificationType?: string; // "Received" for SES receipt-rule notifications
   eventType?: string;
   mail?: {
     timestamp?: string;
@@ -101,7 +181,7 @@ async function processS3Email(bucketName: string, objectKey: string) {
   const deliveries = [];
 
   // Try to deliver to each recipient
-  for (const recipient of toAddresses) {
+  for (const recipient of new Set(toAddresses.map((a) => a.toLowerCase()))) {
     const lowerRecipient = recipient.toLowerCase();
 
     // Find mailbox by primary address or alias
@@ -129,20 +209,16 @@ async function processS3Email(bucketName: string, objectKey: string) {
       continue;
     }
 
-    // Check if email already exists (by messageId)
-    if (messageId) {
-      const existing = await prisma.email.findFirst({
-        where: { messageId, mailboxId: mailbox.id },
-      });
-      if (existing) {
-        deliveries.push({ recipient, status: "duplicate" });
-        continue;
-      }
+    // Check if email already exists (by messageId); Email.messageId is globally unique
+    const dedupe = await resolvePersonalMessageId(messageId, mailbox.id);
+    if (dedupe.skip) {
+      deliveries.push({ recipient, status: "duplicate" });
+      continue;
     }
 
     await prisma.email.create({
       data: {
-        messageId,
+        messageId: dedupe.messageId,
         fromAddress: fromAddress || "unknown",
         fromName,
         toAddresses,
@@ -167,18 +243,42 @@ async function processS3Email(bucketName: string, objectKey: string) {
 
 // POST /api/mail/ses-sns - Handle SES SNS notifications
 export async function POST(req: NextRequest) {
+  let snsMessage: SNSMessage;
   try {
-    const snsMessage: SNSMessage = await req.json();
+    snsMessage = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  if (!snsMessage || typeof snsMessage !== "object") {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
 
+  // Every message must be signed by SNS and come from an allowed topic,
+  // otherwise anyone could make us fetch/delete arbitrary S3 objects.
+  if (ALLOWED_TOPIC_ARNS.length === 0) {
+    console.error("SES_SNS_TOPIC_ARN is not set — rejecting SNS message");
+    return NextResponse.json({ error: "SNS endpoint not configured" }, { status: 503 });
+  }
+  if (!snsMessage.TopicArn || !ALLOWED_TOPIC_ARNS.includes(snsMessage.TopicArn)) {
+    return NextResponse.json({ error: "Unknown topic" }, { status: 403 });
+  }
+  if (!(await verifySnsSignature(snsMessage).catch(() => false))) {
+    return NextResponse.json({ error: "Invalid SNS signature" }, { status: 403 });
+  }
+
+  try {
     // Handle SNS subscription confirmation
     if (snsMessage.Type === "SubscriptionConfirmation") {
-      console.log("SNS Subscription Confirmation received:", snsMessage.SubscribeURL);
-      // You could auto-confirm by fetching the URL, but that's security-sensitive
-      // Better to log it and confirm manually or via separate admin endpoint
+      // Signed by SNS for an allowed topic — log it for the operator to confirm.
+      // Never fetch SubscribeURL automatically unless it points at SNS itself.
+      const trusted = isTrustedSnsUrl(snsMessage.SubscribeURL, false);
+      console.log(
+        "SNS Subscription Confirmation received:",
+        trusted ? snsMessage.SubscribeURL : "(untrusted SubscribeURL ignored)"
+      );
       return NextResponse.json({
         success: true,
         message: "Subscription confirmation received. Confirm manually for security.",
-        subscribeURL: snsMessage.SubscribeURL,
       });
     }
 
@@ -189,13 +289,21 @@ export async function POST(req: NextRequest) {
 
     // Process SES notification
     if (snsMessage.Type === "Notification" && snsMessage.Message) {
-      const sesNotification: SESNotification = JSON.parse(snsMessage.Message);
+      let sesNotification: SESNotification;
+      try {
+        sesNotification = JSON.parse(snsMessage.Message);
+      } catch {
+        return NextResponse.json({ error: "Invalid SES notification" }, { status: 400 });
+      }
 
-      // Only process receive events
-      if (sesNotification.eventType !== "Receive") {
+      // Only process receive events (receipt rules send notificationType "Received")
+      if (
+        sesNotification.notificationType !== "Received" &&
+        sesNotification.eventType !== "Receive"
+      ) {
         return NextResponse.json({
           success: true,
-          message: `Ignored event type: ${sesNotification.eventType}`,
+          message: `Ignored event type: ${sesNotification.notificationType || sesNotification.eventType}`,
         });
       }
 
@@ -213,6 +321,12 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           error: "Missing S3 bucket or object key",
         }, { status: 400 });
+      }
+
+      // Only ever read (and possibly delete) objects from the configured inbound bucket.
+      const allowedBucket = process.env.SES_S3_BUCKET_NAME;
+      if (!allowedBucket || bucketName !== allowedBucket) {
+        return NextResponse.json({ error: "Unexpected S3 bucket" }, { status: 400 });
       }
 
       // Process the email

@@ -3,6 +3,7 @@ import { S3Client, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command }
 import { simpleParser } from "mailparser";
 import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
+import { resolvePersonalMessageId } from "@/lib/org";
 
 // SES stores emails in S3 as raw .eml files
 // This endpoint polls S3 and processes them into the database
@@ -52,7 +53,7 @@ async function processEmailFromS3(key: string) {
   let delivered = 0;
 
   // Try to deliver to each recipient
-  for (const recipient of toAddresses) {
+  for (const recipient of new Set(toAddresses.map((a) => a.toLowerCase()))) {
     // Find mailbox by primary address or alias
     let mailbox = await prisma.mailbox.findUnique({
       where: { address: recipient.toLowerCase() },
@@ -72,17 +73,13 @@ async function processEmailFromS3(key: string) {
     const inboxFolder = mailbox.folders.find((f) => f.type === "inbox");
     if (!inboxFolder) continue;
 
-    // Check if email already exists (by messageId)
-    if (messageId) {
-      const existing = await prisma.email.findFirst({
-        where: { messageId, mailboxId: mailbox.id },
-      });
-      if (existing) continue;
-    }
+    // Check if email already exists (by messageId); Email.messageId is globally unique
+    const dedupe = await resolvePersonalMessageId(messageId, mailbox.id);
+    if (dedupe.skip) continue;
 
     await prisma.email.create({
       data: {
-        messageId,
+        messageId: dedupe.messageId,
         fromAddress,
         fromName,
         toAddresses,
@@ -118,8 +115,23 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Any signed-in user may trigger a poll (the mail client does), but only
+  // platform admins may tune it or see per-object results for the shared bucket.
+  const me = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { isAdmin: true },
+  });
+  const isAdmin = !!me?.isAdmin;
+
   try {
-    const { deleteAfterProcess = true, maxKeys = 50 } = await req.json().catch(() => ({}));
+    const body = await req.json().catch(() => null);
+    const options = isAdmin && body && typeof body === "object" ? body : {};
+    const deleteAfterProcess = options.deleteAfterProcess !== false;
+    const requestedMaxKeys = Number(options.maxKeys);
+    const maxKeys =
+      Number.isInteger(requestedMaxKeys) && requestedMaxKeys > 0
+        ? Math.min(requestedMaxKeys, 100)
+        : 50;
 
     // List objects in S3
     const listCmd = new ListObjectsV2Command({
@@ -165,22 +177,30 @@ export async function POST(req: NextRequest) {
       success: true,
       processed: results.length,
       delivered: totalDelivered,
-      results,
+      ...(isAdmin && { results }),
     });
   } catch (error: any) {
     console.error("S3 poll error:", error);
     return NextResponse.json(
-      { error: "Failed to poll S3", details: error.message },
+      { error: "Failed to poll S3", ...(isAdmin && { details: error.message }) },
       { status: 500 }
     );
   }
 }
 
-// GET /api/mail/poll-s3/status - Check S3 connection
+// GET /api/mail/poll-s3/status - Check S3 connection (platform admins only)
 export async function GET() {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const me = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { isAdmin: true },
+  });
+  if (!me?.isAdmin) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   return NextResponse.json({

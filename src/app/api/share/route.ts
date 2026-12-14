@@ -1,7 +1,48 @@
 import { NextResponse } from "next/server";
 import { nanoid } from "nanoid";
+import bcrypt from "bcryptjs";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+
+const MAX_EXPIRY_SECONDS = 10 * 365 * 24 * 60 * 60;
+
+type ShareOptions = {
+  password?: string | null;
+  maxDownloads?: number | null;
+  expiresAt?: Date | null;
+};
+
+// Validates the optional share settings shared by POST and PATCH. Fields left
+// undefined are not being changed; null (or "", 0) clears a setting.
+async function parseShareOptions(body: Record<string, unknown>): Promise<ShareOptions | string> {
+  const options: ShareOptions = {};
+  const { password, maxDownloads, expiresIn } = body;
+  if (password !== undefined) {
+    if (password !== null && typeof password !== "string") return "Invalid password";
+    if (typeof password === "string" && password.length > 256) return "Password is too long";
+    // Stored hashed, never in plaintext.
+    options.password = password ? await bcrypt.hash(password, 10) : null;
+  }
+  if (maxDownloads !== undefined) {
+    if (maxDownloads === null || maxDownloads === "" || maxDownloads === 0) {
+      options.maxDownloads = null;
+    } else {
+      const value = Number(maxDownloads);
+      if (!Number.isInteger(value) || value < 1 || value > 2_147_483_647) return "Invalid download limit";
+      options.maxDownloads = value;
+    }
+  }
+  if (expiresIn !== undefined) {
+    if (expiresIn === null || expiresIn === "" || expiresIn === 0) {
+      options.expiresAt = null;
+    } else {
+      const seconds = Number(expiresIn);
+      if (!Number.isFinite(seconds) || seconds <= 0 || seconds > MAX_EXPIRY_SECONDS) return "Invalid expiry";
+      options.expiresAt = new Date(Date.now() + seconds * 1000);
+    }
+  }
+  return options;
+}
 
 export async function POST(request: Request) {
   try {
@@ -10,13 +51,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { fileId, expiresIn, password, maxDownloads } = await request.json();
+    const body = await request.json().catch(() => null);
+    const fileId = body?.fileId;
 
-    if (!fileId) {
+    if (!fileId || typeof fileId !== "string") {
       return NextResponse.json(
         { error: "File ID is required" },
         { status: 400 }
       );
+    }
+
+    const options = await parseShareOptions(body);
+    if (typeof options === "string") {
+      return NextResponse.json({ error: options }, { status: 400 });
     }
 
     // Verify file belongs to user
@@ -32,8 +79,10 @@ export async function POST(request: Request) {
       ? new URL(process.env.NEXTAUTH_URL).origin 
       : new URL(request.url).origin;
 
-    // Check if an active (non-expired) share link already exists for this file
-    const existingLink = await prisma.shareLink.findFirst({
+    // Check if an active (non-expired, not used up) share link already exists
+    // for this file. A request with its own settings always gets a new link.
+    const requestedSettings = Object.values(options).some((value) => value != null);
+    const activeLinks = requestedSettings ? [] : await prisma.shareLink.findMany({
       where: {
         fileId,
         userId: session.user.id,
@@ -44,6 +93,7 @@ export async function POST(request: Request) {
       },
       orderBy: { createdAt: "desc" },
     });
+    const existingLink = activeLinks.find((link) => link.maxDownloads === null || link.downloadCount < link.maxDownloads);
 
     if (existingLink) {
       const shareUrl = `${baseUrl}/share/${existingLink.shortId}/${encodeURIComponent(file.name)}`;
@@ -63,12 +113,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Calculate expiry
-    let expiresAt: Date | null = null;
-    if (expiresIn) {
-      expiresAt = new Date(Date.now() + expiresIn * 1000);
-    }
-
     const shortId = nanoid(12);
 
     const shareLink = await prisma.shareLink.create({
@@ -76,9 +120,9 @@ export async function POST(request: Request) {
         shortId,
         fileId,
         userId: session.user.id,
-        expiresAt,
-        password: password || null,
-        maxDownloads: maxDownloads ? Number(maxDownloads) : null,
+        expiresAt: options.expiresAt ?? null,
+        password: options.password ?? null,
+        maxDownloads: options.maxDownloads ?? null,
       },
     });
 
@@ -151,9 +195,10 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { id, password, maxDownloads, expiresIn, removePassword } = await request.json();
+    const body = await request.json().catch(() => null);
+    const id = body?.id;
 
-    if (!id) {
+    if (!id || typeof id !== "string") {
       return NextResponse.json({ error: "Link ID is required" }, { status: 400 });
     }
 
@@ -165,13 +210,12 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Share link not found" }, { status: 404 });
     }
 
-    const updateData: any = {};
-    if (password !== undefined) updateData.password = password;
-    if (removePassword) updateData.password = null;
-    if (maxDownloads !== undefined) updateData.maxDownloads = maxDownloads ? Number(maxDownloads) : null;
-    if (expiresIn !== undefined) {
-      updateData.expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
+    const options = await parseShareOptions(body);
+    if (typeof options === "string") {
+      return NextResponse.json({ error: options }, { status: 400 });
     }
+    const updateData: ShareOptions = { ...options };
+    if (body.removePassword) updateData.password = null;
 
     const updated = await prisma.shareLink.update({
       where: { id },

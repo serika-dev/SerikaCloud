@@ -90,12 +90,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json().catch(() => ({}));
+  const raw = await req.json().catch(() => null);
+  const body = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const content =
+    body.content && typeof body.content === "object" && !Array.isArray(body.content)
+      ? body.content
+      : undefined;
 
   const document = await prisma.document.create({
     data: {
-      title: body.title || "Untitled Document",
-      content: body.content || null,
+      title: typeof body.title === "string" && body.title.trim() ? body.title : "Untitled Document",
+      content,
       userId: session.user.id,
     },
   });

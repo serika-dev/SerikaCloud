@@ -1,7 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { requireOrgRole, getNextTicketNumber } from "@/lib/org";
+import { requireOrgRole, createWithNextTicketNumber, readJsonBody } from "@/lib/org";
+
+const STATUSES = ["OPEN", "IN_PROGRESS", "WAITING", "RESOLVED", "CLOSED"];
+const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"];
+
+function parseDueDate(value: unknown): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  if (typeof value !== "string" && typeof value !== "number") return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
 
 // GET — List tickets with filters
 export async function GET(
@@ -24,8 +35,12 @@ export async function GET(
   const priority = searchParams.get("priority");
   const assigneeId = searchParams.get("assigneeId");
   const search = searchParams.get("search");
-  const page = parseInt(searchParams.get("page") || "1");
-  const limit = Math.min(parseInt(searchParams.get("limit") || "25"), 50);
+  const page = Math.max(parseInt(searchParams.get("page") || "1") || 1, 1);
+  const limit = Math.min(Math.max(parseInt(searchParams.get("limit") || "25") || 25, 1), 50);
+
+  if ((status && !STATUSES.includes(status)) || (priority && !PRIORITIES.includes(priority))) {
+    return NextResponse.json({ error: "Invalid status or priority filter" }, { status: 400 });
+  }
 
   const where: any = { orgId };
   if (status) where.status = status;
@@ -86,9 +101,23 @@ export async function POST(
     return NextResponse.json({ error: "Not a member" }, { status: 403 });
   }
 
-  const { title, description, priority, assigneeId, tags, emailId, dueDate } = await req.json();
-  if (!title) {
+  const body = await readJsonBody(req);
+  const { title, description, priority, assigneeId, tags, emailId } = body || {};
+  if (!title || typeof title !== "string" || !title.trim()) {
     return NextResponse.json({ error: "Title required" }, { status: 400 });
+  }
+  if (description != null && typeof description !== "string") {
+    return NextResponse.json({ error: "Invalid description" }, { status: 400 });
+  }
+  if (priority != null && !PRIORITIES.includes(priority)) {
+    return NextResponse.json({ error: "Invalid priority" }, { status: 400 });
+  }
+  if ((assigneeId != null && typeof assigneeId !== "string") || (emailId != null && typeof emailId !== "string")) {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+  const dueDate = parseDueDate(body?.dueDate);
+  if (dueDate === undefined && body?.dueDate !== undefined) {
+    return NextResponse.json({ error: "Invalid dueDate" }, { status: 400 });
   }
 
   // Validate assignee is a member
@@ -101,26 +130,27 @@ export async function POST(
     }
   }
 
-  const number = await getNextTicketNumber(orgId);
-
-  const ticket = await prisma.ticket.create({
-    data: {
-      orgId,
-      number,
-      title: title.trim(),
-      description: description?.trim() || null,
-      priority: priority || "MEDIUM",
-      creatorId: session.user.id,
-      assigneeId: assigneeId || null,
-      tags: tags || null,
-      emailId: emailId || null,
-      dueDate: dueDate ? new Date(dueDate) : null,
-    },
-    include: {
-      creator: { select: { id: true, name: true, email: true } },
-      assignee: { select: { id: true, name: true, email: true } },
-    },
-  });
+  // Retries when a concurrent create took the same per-org number
+  const ticket = await createWithNextTicketNumber(orgId, (number) =>
+    prisma.ticket.create({
+      data: {
+        orgId,
+        number,
+        title: title.trim(),
+        description: description?.trim() || null,
+        priority: priority || "MEDIUM",
+        creatorId: session.user.id,
+        assigneeId: assigneeId || null,
+        tags: tags || null,
+        emailId: emailId || null,
+        dueDate: dueDate ?? null,
+      },
+      include: {
+        creator: { select: { id: true, name: true, email: true } },
+        assignee: { select: { id: true, name: true, email: true } },
+      },
+    })
+  );
 
   return NextResponse.json({ ticket }, { status: 201 });
 }
@@ -141,9 +171,39 @@ export async function PATCH(
     return NextResponse.json({ error: "Not a member" }, { status: 403 });
   }
 
-  const { ticketId, title, description, status, priority, assigneeId, tags, dueDate } = await req.json();
-  if (!ticketId) {
+  const body = await readJsonBody(req);
+  const { ticketId, title, description, status, priority, assigneeId, tags } = body || {};
+  if (!ticketId || typeof ticketId !== "string") {
     return NextResponse.json({ error: "ticketId required" }, { status: 400 });
+  }
+  if (title !== undefined && (typeof title !== "string" || !title.trim())) {
+    return NextResponse.json({ error: "Invalid title" }, { status: 400 });
+  }
+  if (description !== undefined && description !== null && typeof description !== "string") {
+    return NextResponse.json({ error: "Invalid description" }, { status: 400 });
+  }
+  if (status !== undefined && !STATUSES.includes(status)) {
+    return NextResponse.json({ error: "Invalid status" }, { status: 400 });
+  }
+  if (priority !== undefined && !PRIORITIES.includes(priority)) {
+    return NextResponse.json({ error: "Invalid priority" }, { status: 400 });
+  }
+  const dueDate = parseDueDate(body?.dueDate);
+  if (dueDate === undefined && body?.dueDate !== undefined) {
+    return NextResponse.json({ error: "Invalid dueDate" }, { status: 400 });
+  }
+
+  // Assignee must be a member of this org (as on create)
+  if (assigneeId) {
+    const assigneeMembership =
+      typeof assigneeId === "string"
+        ? await prisma.orgMember.findUnique({
+            where: { orgId_userId: { orgId, userId: assigneeId } },
+          })
+        : null;
+    if (!assigneeMembership) {
+      return NextResponse.json({ error: "Assignee is not a member" }, { status: 400 });
+    }
   }
 
   const ticket = await prisma.ticket.findUnique({ where: { id: ticketId } });
@@ -156,7 +216,7 @@ export async function PATCH(
   if (description !== undefined) data.description = description?.trim() || null;
   if (priority !== undefined) data.priority = priority;
   if (tags !== undefined) data.tags = tags;
-  if (dueDate !== undefined) data.dueDate = dueDate ? new Date(dueDate) : null;
+  if (dueDate !== undefined) data.dueDate = dueDate;
   if (assigneeId !== undefined) data.assigneeId = assigneeId || null;
 
   if (status !== undefined) {

@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { getFileFromB2, deleteFileFromB2 } from "@/lib/storage";
+import { getFileFromB2, deleteFileFromB2, contentDisposition, untrustedContentHeaders } from "@/lib/storage";
+import { cleanItemName, lockUserStorage, recalculateStorageUsed } from "@/lib/uploads";
 
 export async function GET(
   _req: NextRequest,
@@ -32,20 +33,25 @@ export async function GET(
 
     const stream = b2Response.body as ReadableStream;
 
+    const contentType = b2Response.contentType || file.mimeType;
     const headers: Record<string, string> = {
-      "Content-Type": b2Response.contentType || file.mimeType,
-      "Content-Length": String(b2Response.contentLength),
-      "Content-Disposition": `inline; filename="${encodeURIComponent(file.name)}"`,
+      "Content-Type": contentType,
+      "Content-Disposition": contentDisposition("inline", file.name),
       "Cache-Control": "private, max-age=3600",
       "Accept-Ranges": "bytes",
+      ...untrustedContentHeaders(contentType),
     };
+    if (b2Response.contentLength !== undefined) {
+      headers["Content-Length"] = String(b2Response.contentLength);
+    }
 
     if (b2Response.contentRange) {
       headers["Content-Range"] = b2Response.contentRange;
     }
 
+    // Storage ignores malformed or multi-part ranges and returns the whole file.
     return new Response(stream as unknown as BodyInit, {
-      status: range ? 206 : 200,
+      status: b2Response.contentRange ? 206 : 200,
       headers,
     });
   } catch (error: any) {
@@ -80,21 +86,25 @@ export async function DELETE(
       return NextResponse.json({ error: "File not found" }, { status: 404 });
     }
 
-    // Delete from B2
-    await deleteFileFromB2(file.b2Key);
+    const userId = session.user.id;
 
-    // Delete from DB
-    await prisma.file.delete({ where: { id } });
-
-    // Update storage used
-    await prisma.user.update({
-      where: { id: session.user.id },
-      data: {
-        storageUsed: {
-          decrement: file.size,
-        },
-      },
+    // Remove the record and update the quota together, then the stored object.
+    // deleteMany keeps a concurrent second delete from double-decrementing.
+    const deleted = await prisma.$transaction(async (tx) => {
+      await lockUserStorage(tx, userId);
+      const { count } = await tx.file.deleteMany({ where: { id, userId } });
+      if (count > 0) await recalculateStorageUsed(tx, userId);
+      return count > 0;
     });
+    if (!deleted) {
+      return NextResponse.json({ error: "File not found" }, { status: 404 });
+    }
+
+    try {
+      await deleteFileFromB2(file.b2Key);
+    } catch (e) {
+      console.error(`Failed to delete stored file ${file.b2Key}:`, e);
+    }
 
     return NextResponse.json({ message: "File deleted successfully" });
   } catch (error) {
@@ -117,10 +127,14 @@ export async function PATCH(
     }
 
     const { id } = await ctx.params;
-    const body = await req.json();
-    const { name, folderId } = body;
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+    const { folderId } = body;
+    const name = body.name === undefined ? undefined : cleanItemName(body.name);
 
-    if (name !== undefined && typeof name !== "string") {
+    if (name === null) {
       return NextResponse.json({ error: "Invalid name" }, { status: 400 });
     }
     if (folderId !== undefined && typeof folderId !== "string" && folderId !== null) {

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { cleanItemName } from "@/lib/uploads";
 
 export async function GET(request: Request) {
   try {
@@ -50,13 +51,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { name, parentId } = await request.json();
+    const body = await request.json().catch(() => null);
+    const name = cleanItemName(body?.name);
+    const parentId = body?.parentId;
 
-    if (!name || typeof name !== "string") {
+    if (!name) {
       return NextResponse.json(
         { error: "Folder name is required" },
         { status: 400 }
       );
+    }
+    if (parentId != null && typeof parentId !== "string") {
+      return NextResponse.json({ error: "Invalid parentId" }, { status: 400 });
     }
 
     // Validate parent folder exists and belongs to user

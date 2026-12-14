@@ -19,7 +19,7 @@ import Color from "@tiptap/extension-color";
 import FontFamily from "@tiptap/extension-font-family";
 import Subscript from "@tiptap/extension-subscript";
 import Superscript from "@tiptap/extension-superscript";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { EditorToolbar } from "./editor-toolbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,7 +55,7 @@ interface DocumentEditorProps {
   documentId: string;
   initialContent: any;
   initialShareId?: string | null;
-  onSave: (content: any) => void;
+  onSave: (content: any) => void | Promise<void>;
 }
 
 export function DocumentEditor({ documentId, initialContent, initialShareId, onSave }: DocumentEditorProps) {
@@ -65,15 +65,47 @@ export function DocumentEditor({ documentId, initialContent, initialShareId, onS
   const [shareId, setShareId] = useState<string | null>(initialShareId || null);
   const [sharingLoading, setShareLoading] = useState(false);
 
-  const debouncedSave = useCallback(
-    (content: any) => {
-      if (saveTimeout.current) clearTimeout(saveTimeout.current);
-      saveTimeout.current = setTimeout(() => {
-        onSave(content);
-      }, 1000);
-    },
-    [onSave]
-  );
+  // Always call the latest onSave (the editor's onUpdate handler is long-lived)
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  const pendingContent = useRef<any>(undefined);
+
+  const debouncedSave = useCallback((content: any) => {
+    pendingContent.current = content;
+    if (saveTimeout.current) clearTimeout(saveTimeout.current);
+    saveTimeout.current = setTimeout(() => {
+      saveTimeout.current = undefined;
+      const latest = pendingContent.current;
+      pendingContent.current = undefined;
+      if (latest !== undefined) onSaveRef.current(latest);
+    }, 1000);
+  }, []);
+
+  // Send any debounced change right away (before export/import/navigation)
+  const flushSave = useCallback(() => {
+    if (saveTimeout.current) {
+      clearTimeout(saveTimeout.current);
+      saveTimeout.current = undefined;
+    }
+    const latest = pendingContent.current;
+    pendingContent.current = undefined;
+    return latest !== undefined ? onSaveRef.current(latest) : undefined;
+  }, []);
+
+  // Don't lose the last second of typing when leaving the page
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (pendingContent.current !== undefined) {
+        flushSave();
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      flushSave();
+    };
+  }, [flushSave]);
 
   const editor = useEditor({
     extensions: [
@@ -127,7 +159,9 @@ export function DocumentEditor({ documentId, initialContent, initialShareId, onS
   });
 
   // ─── Export ──────────────────────────────────────────────────────────
-  const handleExport = (format: "sdoc" | "docx") => {
+  const handleExport = async (format: "sdoc" | "docx") => {
+    // Export reads the saved copy, so make sure the latest edits are saved first
+    await flushSave();
     const url = `/api/docs/${documentId}/export?format=${format}`;
     const a = document.createElement("a");
     a.href = url;
@@ -146,8 +180,10 @@ export function DocumentEditor({ documentId, initialContent, initialShareId, onS
         const data = JSON.parse(text);
         if (data.content && editor) {
           editor.commands.setContent(data.content);
-          onSave(data.content);
+          flushSave();
           toast.success("Imported .sdoc content");
+        } else {
+          toast.error("Invalid .sdoc file");
         }
       } catch {
         toast.error("Failed to parse .sdoc file");
@@ -159,22 +195,20 @@ export function DocumentEditor({ documentId, initialContent, initialShareId, onS
     const form = new FormData();
     form.append("file", file);
     try {
-      const res = await fetch("/api/docs/import", { method: "POST", body: form });
+      // parseOnly: convert the file without creating a separate new document
+      const res = await fetch("/api/docs/import?parseOnly=1", { method: "POST", body: form });
       if (!res.ok) {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         toast.error(err.error || "Import failed");
         return;
       }
-      const { id } = await res.json();
-      // Fetch the imported document's content and load it into the editor
-      const docRes = await fetch(`/api/docs/${id}`);
-      if (docRes.ok) {
-        const doc = await docRes.json();
-        if (doc.content && editor) {
-          editor.commands.setContent(doc.content);
-          onSave(doc.content);
-          toast.success(`Imported ${file.name}`);
-        }
+      const { content } = await res.json();
+      if (content && editor) {
+        editor.commands.setContent(content);
+        flushSave();
+        toast.success(`Imported ${file.name}`);
+      } else {
+        toast.error("Nothing to import");
       }
     } catch {
       toast.error("Failed to import file");

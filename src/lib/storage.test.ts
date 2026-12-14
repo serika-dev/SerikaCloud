@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
-import { LocalProvider } from "./storage";
+import { LocalProvider, bodyToBuffer, contentDisposition, parseByteRange, untrustedContentHeaders } from "./storage";
 
 async function withStorage(run: (storage: LocalProvider, directory: string) => Promise<void>) {
   const directory = await mkdtemp(path.join(tmpdir(), "serika-multipart-"));
@@ -96,4 +96,75 @@ test("local multipart supports empty files", async () => {
     assert.equal((await readFile(path.join(directory, key))).length, 0);
     assert.deepEqual(await readdir(path.join(directory, ".uploads")), []);
   });
+});
+
+test("local storage rejects keys that resolve outside the storage folder", async () => {
+  await withStorage(async (storage, directory) => {
+    for (const key of ["../outside.txt", "users/../../outside.txt", "/etc/passwd", ""]) {
+      await assert.rejects(storage.uploadFile(key, Buffer.from("x"), "text/plain", 1), /Invalid storage key/);
+    }
+    // Stripping "../" used to turn "....//" into "../"; it is now a literal name.
+    await storage.uploadFile("....//....//outside.txt", Buffer.from("x"), "text/plain", 1);
+    assert.equal(await readFile(path.join(directory, "....", "....", "outside.txt"), "utf8"), "x");
+    await assert.rejects(stat(path.join(directory, "..", "outside.txt")), { code: "ENOENT" });
+    await storage.uploadFile("users/u/ok.txt", Buffer.from("ok"), "text/plain", 2);
+    assert.equal(await readFile(path.join(directory, "users/u/ok.txt"), "utf8"), "ok");
+  });
+});
+
+test("local stream uploads remove the partial file when the source fails", async () => {
+  await withStorage(async (storage, directory) => {
+    const source = Readable.from((async function* () {
+      yield Buffer.from("partial");
+      throw new Error("source failed");
+    })());
+    await assert.rejects(storage.uploadStream("users/u/broken.bin", source, "application/octet-stream"), /source failed/);
+    await assert.rejects(stat(path.join(directory, "users/u/broken.bin")), { code: "ENOENT" });
+  });
+});
+
+test("local range reads honour suffix, open and out-of-bounds ranges", async () => {
+  await withStorage(async (storage) => {
+    const key = "users/u/range.txt";
+    await storage.uploadFile(key, Buffer.from("0123456789"), "text/plain", 10);
+    const read = async (range?: string) => {
+      const result = await storage.getFile(key, range);
+      return { text: (await bodyToBuffer(result.body)).toString(), contentRange: result.contentRange, length: result.contentLength };
+    };
+    assert.deepEqual(await read("bytes=2-4"), { text: "234", contentRange: "bytes 2-4/10", length: 3 });
+    assert.deepEqual(await read("bytes=7-"), { text: "789", contentRange: "bytes 7-9/10", length: 3 });
+    assert.deepEqual(await read("bytes=-3"), { text: "789", contentRange: "bytes 7-9/10", length: 3 });
+    assert.deepEqual(await read("bytes=8-100"), { text: "89", contentRange: "bytes 8-9/10", length: 2 });
+    // Malformed and multi-range headers are ignored: the whole file is returned.
+    assert.deepEqual(await read("bytes=0-1,4-5"), { text: "0123456789", contentRange: undefined, length: 10 });
+    assert.deepEqual(await read("items=0-1"), { text: "0123456789", contentRange: undefined, length: 10 });
+    await assert.rejects(storage.getFile(key, "bytes=10-"), { name: "InvalidRange" });
+  });
+});
+
+test("parseByteRange rejects unsatisfiable ranges", () => {
+  assert.equal(parseByteRange("bytes=5-2", 10), null);
+  assert.throws(() => parseByteRange("bytes=0-", 0), { name: "InvalidRange" });
+  assert.throws(() => parseByteRange("bytes=-0", 10), { name: "InvalidRange" });
+  assert.deepEqual(parseByteRange("bytes=-50", 10), { start: 0, end: 9 });
+});
+
+test("bodyToBuffer keeps the bytes of web streams", async () => {
+  const body = new Response("hello web stream").body!;
+  assert.equal((await bodyToBuffer(body)).toString(), "hello web stream");
+});
+
+test("contentDisposition cannot be broken out of by quotes or non-ASCII names", () => {
+  const header = contentDisposition("inline", 'evil".html\r\nSet-Cookie: x=1; Ü.txt');
+  assert.equal(/[\r\n]/.test(header), false);
+  assert.match(header, /^inline; filename="[^"]*"; filename\*=UTF-8''[^\s"';]+$/);
+  assert.equal(decodeURIComponent(header.split("''")[1]), 'evil".html\r\nSet-Cookie: x=1; Ü.txt');
+  assert.equal(contentDisposition("attachment", "a'(b).txt"), `attachment; filename="a'(b).txt"; filename*=UTF-8''a%27%28b%29.txt`);
+});
+
+test("active content is sandboxed when served inline", () => {
+  assert.equal(untrustedContentHeaders("text/html; charset=utf-8")["Content-Security-Policy"], "sandbox");
+  assert.equal(untrustedContentHeaders("image/svg+xml")["Content-Security-Policy"], "sandbox");
+  assert.equal(untrustedContentHeaders("image/png")["Content-Security-Policy"], undefined);
+  assert.equal(untrustedContentHeaders("image/png")["X-Content-Type-Options"], "nosniff");
 });

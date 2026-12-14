@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { requireOrgRole } from "@/lib/org";
+import { isValidEmailAddress, readJsonBody, requireOrgRole } from "@/lib/org";
 
 // GET — List pending invites
 export async function GET(
@@ -23,6 +23,7 @@ export async function GET(
     where: { orgId, acceptedAt: null, expiresAt: { gt: new Date() } },
     include: { invitedBy: { select: { name: true, email: true } } },
     orderBy: { createdAt: "desc" },
+    take: 200,
   });
 
   return NextResponse.json({ invites });
@@ -44,13 +45,20 @@ export async function POST(
     return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
   }
 
-  const { email, role } = await req.json();
+  const body = await readJsonBody(req);
+  const role = body?.role;
+  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
   if (!email) {
     return NextResponse.json({ error: "Email required" }, { status: 400 });
   }
+  if (!isValidEmailAddress(email)) {
+    return NextResponse.json({ error: "Invalid email address" }, { status: 400 });
+  }
 
   // Check if user is already a member
-  const existingUser = await prisma.user.findUnique({ where: { email } });
+  const existingUser = await prisma.user.findFirst({
+    where: { email: { equals: email, mode: "insensitive" } },
+  });
   if (existingUser) {
     const existingMember = await prisma.orgMember.findUnique({
       where: { orgId_userId: { orgId, userId: existingUser.id } },
@@ -62,7 +70,12 @@ export async function POST(
 
   // Check for existing pending invite
   const existingInvite = await prisma.orgInvite.findFirst({
-    where: { orgId, email, acceptedAt: null, expiresAt: { gt: new Date() } },
+    where: {
+      orgId,
+      email: { equals: email, mode: "insensitive" },
+      acceptedAt: null,
+      expiresAt: { gt: new Date() },
+    },
   });
   if (existingInvite) {
     return NextResponse.json({ error: "Invite already pending for this email" }, { status: 409 });

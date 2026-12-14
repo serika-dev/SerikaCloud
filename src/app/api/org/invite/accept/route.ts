@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { isUniqueConstraintError, readJsonBody } from "@/lib/org";
 
 // POST — Accept an invite by token
 export async function POST(req: NextRequest) {
@@ -9,8 +10,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { token } = await req.json();
-  if (!token) {
+  const body = await readJsonBody(req);
+  const token = body?.token;
+  if (!token || typeof token !== "string") {
     return NextResponse.json({ error: "Token required" }, { status: 400 });
   }
 
@@ -33,7 +35,7 @@ export async function POST(req: NextRequest) {
 
   // Check user email matches invite email
   const user = await prisma.user.findUnique({ where: { id: session.user.id } });
-  if (!user || user.email !== invite.email) {
+  if (!user || user.email.trim().toLowerCase() !== invite.email.trim().toLowerCase()) {
     return NextResponse.json(
       { error: "This invite was sent to a different email address" },
       { status: 403 }
@@ -46,24 +48,39 @@ export async function POST(req: NextRequest) {
   });
   if (existing) {
     // Mark invite as accepted anyway
-    await prisma.orgInvite.update({ where: { id: invite.id }, data: { acceptedAt: new Date() } });
+    await prisma.orgInvite.updateMany({
+      where: { id: invite.id, acceptedAt: null },
+      data: { acceptedAt: new Date() },
+    });
     return NextResponse.json({ organization: invite.org, alreadyMember: true });
   }
 
-  // Create membership and mark invite as accepted
-  await prisma.$transaction([
-    prisma.orgMember.create({
-      data: {
-        orgId: invite.orgId,
-        userId: session.user.id,
-        role: invite.role,
-      },
-    }),
-    prisma.orgInvite.update({
-      where: { id: invite.id },
-      data: { acceptedAt: new Date() },
-    }),
-  ]);
+  // Atomically claim the invite (single use, still unexpired) and create membership
+  try {
+    const claimed = await prisma.$transaction(async (tx) => {
+      const claim = await tx.orgInvite.updateMany({
+        where: { id: invite.id, acceptedAt: null, expiresAt: { gt: new Date() } },
+        data: { acceptedAt: new Date() },
+      });
+      if (claim.count !== 1) return false;
+      await tx.orgMember.create({
+        data: {
+          orgId: invite.orgId,
+          userId: session.user.id,
+          role: invite.role,
+        },
+      });
+      return true;
+    });
+    if (!claimed) {
+      return NextResponse.json({ error: "Invite already used" }, { status: 409 });
+    }
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return NextResponse.json({ organization: invite.org, alreadyMember: true });
+    }
+    throw error;
+  }
 
   return NextResponse.json({ organization: invite.org, joined: true });
 }

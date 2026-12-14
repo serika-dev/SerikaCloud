@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import bcrypt from "bcryptjs";
 import { nanoid } from "nanoid";
+import { readJsonBody } from "@/lib/org";
 
 const IMAP_HOST = process.env.IMAP_HOST || "imap.serika.pro";
 const IMAP_PORT = process.env.IMAP_PORT || "993";
@@ -51,7 +52,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { label } = await req.json();
+  const body = await readJsonBody(req);
+  const label = typeof body?.label === "string" ? body.label.trim().slice(0, 64) : "";
 
   // Limit to 10 app passwords per user
   const count = await prisma.imapCredential.count({
@@ -71,7 +73,7 @@ export async function POST(req: NextRequest) {
   const credential = await prisma.imapCredential.create({
     data: {
       userId: session.user.id,
-      label: label?.trim() || "App Password",
+      label: label || "App Password",
       passwordHash,
     },
     select: {
@@ -96,8 +98,10 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { credentialId, label } = await req.json();
-  if (!credentialId || !label) {
+  const body = await readJsonBody(req);
+  const credentialId = body?.credentialId;
+  const label = typeof body?.label === "string" ? body.label.trim().slice(0, 64) : "";
+  if (!credentialId || typeof credentialId !== "string" || !label) {
     return NextResponse.json({ error: "credentialId and label required" }, { status: 400 });
   }
 
@@ -108,7 +112,7 @@ export async function PATCH(req: NextRequest) {
 
   const updated = await prisma.imapCredential.update({
     where: { id: credentialId },
-    data: { label: label.trim() },
+    data: { label },
     select: { id: true, label: true, lastUsedAt: true, createdAt: true },
   });
 

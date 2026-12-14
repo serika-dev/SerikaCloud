@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { requireOrgRole } from "@/lib/org";
+import { readJsonBody, requireOrgRole } from "@/lib/org";
+
+const ROLES = ["OWNER", "ADMIN", "MEMBER"] as const;
 
 // GET — List members
 export async function GET(
@@ -49,9 +51,16 @@ export async function PATCH(
     return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
   }
 
-  const { memberId, role, title } = await req.json();
-  if (!memberId) {
+  const body = await readJsonBody(req);
+  const { memberId, role, title } = body || {};
+  if (!memberId || typeof memberId !== "string") {
     return NextResponse.json({ error: "memberId required" }, { status: 400 });
+  }
+  if (role !== undefined && role !== null && !ROLES.includes(role)) {
+    return NextResponse.json({ error: "Invalid role" }, { status: 400 });
+  }
+  if (title !== undefined && title !== null && typeof title !== "string") {
+    return NextResponse.json({ error: "Invalid title" }, { status: 400 });
   }
 
   // Can't change owner role unless you are owner
@@ -68,11 +77,31 @@ export async function PATCH(
     return NextResponse.json({ error: "Only owner can transfer ownership" }, { status: 403 });
   }
 
+  if (role && role !== target.role) {
+    // Like invites, granting or revoking ADMIN is owner-only (an admin may step
+    // down themselves) — otherwise admins could demote each other.
+    const isSelfDemotion = target.userId === session.user.id && role === "MEMBER";
+    if (admin.role !== "OWNER" && !isSelfDemotion) {
+      return NextResponse.json({ error: "Only the owner can change roles" }, { status: 403 });
+    }
+
+    // Never leave the org without an owner
+    if (target.role === "OWNER") {
+      const ownerCount = await prisma.orgMember.count({ where: { orgId, role: "OWNER" } });
+      if (ownerCount <= 1) {
+        return NextResponse.json(
+          { error: "Cannot demote the last owner. Transfer ownership first." },
+          { status: 400 }
+        );
+      }
+    }
+  }
+
   const updated = await prisma.orgMember.update({
     where: { id: memberId },
     data: {
       ...(role && { role }),
-      ...(title !== undefined && { title: title || null }),
+      ...(title !== undefined && { title: title?.trim().slice(0, 100) || null }),
     },
     include: { user: { select: { id: true, name: true, email: true } } },
   });
@@ -103,12 +132,21 @@ export async function DELETE(
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 
+  // Also drop the user's memberships in this org's groups (group mailbox send rights etc.)
+  const removeMembership = () =>
+    prisma.$transaction([
+      prisma.groupMember.deleteMany({
+        where: { userId: target.userId, group: { orgId } },
+      }),
+      prisma.orgMember.delete({ where: { id: memberId } }),
+    ]);
+
   // Members can remove themselves (leave org)
   if (target.userId === session.user.id) {
     if (target.role === "OWNER") {
       return NextResponse.json({ error: "Owner cannot leave. Transfer ownership first." }, { status: 400 });
     }
-    await prisma.orgMember.delete({ where: { id: memberId } });
+    await removeMembership();
     return NextResponse.json({ success: true });
   }
 
@@ -122,6 +160,11 @@ export async function DELETE(
     return NextResponse.json({ error: "Cannot remove owner" }, { status: 403 });
   }
 
-  await prisma.orgMember.delete({ where: { id: memberId } });
+  // Only the owner can remove admins
+  if (target.role === "ADMIN" && admin.role !== "OWNER") {
+    return NextResponse.json({ error: "Only the owner can remove admins" }, { status: 403 });
+  }
+
+  await removeMembership();
   return NextResponse.json({ success: true });
 }

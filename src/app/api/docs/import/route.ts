@@ -3,6 +3,29 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import mammoth from "mammoth";
 
+const MAX_IMPORT_BYTES = 20 * 1024 * 1024; // 20 MB
+
+function decodeEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;|&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+// Only keep link targets that can't execute script (no javascript:, data:, vbscript:, …)
+function safeHref(href: string): string | null {
+  const decoded = decodeEntities(href).trim();
+  if (!decoded) return null;
+  if (/^(https?:|mailto:|tel:)/i.test(decoded)) return decoded;
+  if (/^[#/?]/.test(decoded) && !decoded.startsWith("//")) return decoded;
+  // Scheme-less relative URLs ("example.com/page") — reject anything with a scheme
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(decoded.replace(/[\u0000-\u001f\s]/g, ""))) return decoded;
+  return null;
+}
+
 // Convert HTML from mammoth into TipTap-compatible JSON
 function htmlToTiptap(html: string): any {
   // Simple HTML → TipTap JSON converter
@@ -69,7 +92,7 @@ function htmlToTiptap(html: string): any {
     // Code block
     const preMatch = trimmed.match(/^<pre[^>]*>([\s\S]*?)<\/pre>/i);
     if (preMatch) {
-      const code = preMatch[1].replace(/<\/?code[^>]*>/gi, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+      const code = decodeEntities(preMatch[1].replace(/<[^>]+>/g, ""));
       doc.content.push({
         type: "codeBlock",
         content: [{ type: "text", text: code }],
@@ -84,7 +107,7 @@ function htmlToTiptap(html: string): any {
     }
 
     // Fallback: treat as paragraph with plain text
-    const text = trimmed.replace(/<[^>]+>/g, "").trim();
+    const text = decodeEntities(trimmed.replace(/<[^>]+>/g, "")).trim();
     if (text) {
       doc.content.push({
         type: "paragraph",
@@ -105,7 +128,7 @@ function parseInlineContent(html: string): any[] {
 
   const content: any[] = [];
   // Very simple inline parser — handles bold, italic, underline, and plain text
-  const stripped = html.replace(/&nbsp;/g, " ");
+  const stripped = html;
 
   // Use a regex to find styled spans and text
   const parts = stripped.split(/(<\/?(?:strong|b|em|i|u|s|code|sup|sub|a)[^>]*>)/gi);
@@ -125,7 +148,7 @@ function parseInlineContent(html: string): any[] {
     if (/^<sup\b/i.test(part)) { markStack.push("superscript"); continue; }
     if (/^<sub\b/i.test(part)) { markStack.push("subscript"); continue; }
     const aMatch = part.match(/^<a[^>]+href="([^"]*)"[^>]*>/i);
-    if (aMatch) { linkHref = aMatch[1]; markStack.push("link"); continue; }
+    if (aMatch) { linkHref = safeHref(aMatch[1]); markStack.push("link"); continue; }
 
     // Closing tags
     if (/^<\/(strong|b)\b/i.test(part)) { removeFromStack(markStack, "bold"); continue; }
@@ -141,13 +164,13 @@ function parseInlineContent(html: string): any[] {
     if (/^</.test(part)) continue;
 
     // Text content
-    const text = part.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    const text = decodeEntities(part);
     if (!text) continue;
 
     const marks: any[] = [];
     for (const m of markStack) {
-      if (m === "link" && linkHref) {
-        marks.push({ type: "link", attrs: { href: linkHref } });
+      if (m === "link") {
+        if (linkHref) marks.push({ type: "link", attrs: { href: linkHref } });
       } else {
         marks.push({ type: m });
       }
@@ -205,6 +228,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
     }
 
+    if (typeof file === "string") {
+      return NextResponse.json({ error: "No file provided" }, { status: 400 });
+    }
+    if (file.size > MAX_IMPORT_BYTES) {
+      return NextResponse.json({ error: "File is too large (max 20 MB)" }, { status: 413 });
+    }
+
+    // ?parseOnly=1 converts the file without creating a new document (used when
+    // importing into an already-open document).
+    const parseOnly = new URL(request.url).searchParams.get("parseOnly") === "1";
+
     const name = file.name;
     const ext = name.split(".").pop()?.toLowerCase();
 
@@ -217,9 +251,20 @@ export async function POST(request: Request) {
       content = htmlToTiptap(result.value);
     } else if (ext === "sdoc") {
       const text = await file.text();
-      const parsed = JSON.parse(text);
-      title = parsed.title || title;
-      content = parsed.content || null;
+      let parsed: any;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        return NextResponse.json({ error: "Invalid .sdoc file" }, { status: 400 });
+      }
+      if (!parsed || typeof parsed !== "object") {
+        return NextResponse.json({ error: "Invalid .sdoc file" }, { status: 400 });
+      }
+      if (typeof parsed.title === "string" && parsed.title.trim()) title = parsed.title;
+      content =
+        parsed.content && typeof parsed.content === "object" && parsed.content.type === "doc"
+          ? parsed.content
+          : null;
     } else if (ext === "txt" || ext === "md") {
       const text = await file.text();
       content = {
@@ -239,10 +284,16 @@ export async function POST(request: Request) {
       );
     }
 
+    title = title.trim() || "Untitled Document";
+
+    if (parseOnly) {
+      return NextResponse.json({ title, content });
+    }
+
     const document = await prisma.document.create({
       data: {
         title,
-        content,
+        content: content ?? undefined,
         userId: session.user.id,
       },
     });

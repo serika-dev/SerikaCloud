@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import {
+  MAIL_LOCAL_PART_RE,
+  RESERVED_MAIL_LOCAL_PARTS,
+  isUniqueConstraintError,
+  readJsonBody,
+  sanitizeHeaderValue,
+} from "@/lib/org";
 
 const MAIL_DOMAIN = process.env.MAIL_DOMAIN || "serika.pro";
 
@@ -13,7 +20,7 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const folderType = searchParams.get("folder") || "inbox";
-  const search = searchParams.get("search") || "";
+  const search = (searchParams.get("search") || "").slice(0, 200);
   const starred = searchParams.get("starred") === "true";
 
   // Get user's primary mailbox — do NOT auto-create, user must set up their address
@@ -124,7 +131,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { username } = await req.json();
+  const body = await readJsonBody(req);
+  const username = body?.username;
 
   if (!username || typeof username !== "string") {
     return NextResponse.json({ error: "Username required" }, { status: 400 });
@@ -132,7 +140,7 @@ export async function POST(req: NextRequest) {
 
   // Validate username format: only lowercase letters, numbers, dots, hyphens
   const usernameClean = username.toLowerCase().trim();
-  if (!/^[a-z0-9][a-z0-9._-]{1,28}[a-z0-9]$/.test(usernameClean)) {
+  if (!MAIL_LOCAL_PART_RE.test(usernameClean)) {
     return NextResponse.json(
       { error: "Invalid username. Use 3-30 characters: lowercase letters, numbers, dots, hyphens." },
       { status: 400 }
@@ -140,12 +148,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Reserved usernames
-  const reserved = [
-    "admin", "support", "help", "info", "contact", "noreply", "no-reply",
-    "postmaster", "abuse", "security", "root", "webmaster", "hostmaster",
-    "mailer-daemon", "mail", "email", "test", "dev", "api", "system",
-  ];
-  if (reserved.includes(usernameClean)) {
+  if (RESERVED_MAIL_LOCAL_PARTS.includes(usernameClean)) {
     return NextResponse.json({ error: "This username is reserved" }, { status: 409 });
   }
 
@@ -171,25 +174,39 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "This address is already taken" }, { status: 409 });
   }
 
+  // And org group mailboxes on the platform domain
+  const groupTaken = await prisma.groupMailbox.findUnique({ where: { address } });
+  if (groupTaken) {
+    return NextResponse.json({ error: "This address is already taken" }, { status: 409 });
+  }
+
   // Create mailbox with default folders
-  const mailbox = await prisma.mailbox.create({
-    data: {
-      address,
-      userId: session.user.id,
-      isPrimary: true,
-      folders: {
-        create: [
-          { name: "Inbox", type: "inbox", icon: "inbox" },
-          { name: "Sent", type: "sent", icon: "send" },
-          { name: "Drafts", type: "drafts", icon: "file-edit" },
-          { name: "Spam", type: "spam", icon: "alert-triangle" },
-          { name: "Trash", type: "trash", icon: "trash-2" },
-          { name: "Archive", type: "archive", icon: "archive" },
-        ],
+  let mailbox;
+  try {
+    mailbox = await prisma.mailbox.create({
+      data: {
+        address,
+        userId: session.user.id,
+        isPrimary: true,
+        folders: {
+          create: [
+            { name: "Inbox", type: "inbox", icon: "inbox" },
+            { name: "Sent", type: "sent", icon: "send" },
+            { name: "Drafts", type: "drafts", icon: "file-edit" },
+            { name: "Spam", type: "spam", icon: "alert-triangle" },
+            { name: "Trash", type: "trash", icon: "trash-2" },
+            { name: "Archive", type: "archive", icon: "archive" },
+          ],
+        },
       },
-    },
-    include: { folders: true },
-  });
+      include: { folders: true },
+    });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return NextResponse.json({ error: "This address is already taken" }, { status: 409 });
+    }
+    throw error;
+  }
 
   return NextResponse.json({
     mailbox: {
@@ -207,7 +224,14 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { displayName } = await req.json();
+  const body = await readJsonBody(req);
+  if (!body) {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  const { displayName } = body;
+  if (displayName != null && typeof displayName !== "string") {
+    return NextResponse.json({ error: "displayName must be a string" }, { status: 400 });
+  }
 
   const mailbox = await prisma.mailbox.findFirst({
     where: { userId: session.user.id, isPrimary: true },
@@ -219,7 +243,7 @@ export async function PATCH(req: NextRequest) {
 
   const updated = await prisma.mailbox.update({
     where: { id: mailbox.id },
-    data: { displayName: displayName || null },
+    data: { displayName: displayName ? sanitizeHeaderValue(displayName, 100) || null : null },
   });
 
   return NextResponse.json({ displayName: updated.displayName });
@@ -232,12 +256,18 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { username } = await req.json();
-  const address = `${username?.toLowerCase().trim()}@${MAIL_DOMAIN}`;
+  const body = await readJsonBody(req);
+  const username = typeof body?.username === "string" ? body.username.toLowerCase().trim() : "";
+  const address = `${username}@${MAIL_DOMAIN}`;
+
+  if (!MAIL_LOCAL_PART_RE.test(username) || RESERVED_MAIL_LOCAL_PARTS.includes(username)) {
+    return NextResponse.json({ available: false, address });
+  }
 
   const taken =
     (await prisma.mailbox.findUnique({ where: { address } })) ||
-    (await prisma.emailAlias.findUnique({ where: { address } }));
+    (await prisma.emailAlias.findUnique({ where: { address } })) ||
+    (await prisma.groupMailbox.findUnique({ where: { address } }));
 
   return NextResponse.json({ available: !taken, address });
 }

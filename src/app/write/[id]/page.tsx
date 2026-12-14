@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, use } from "react";
+import { useEffect, useState, useCallback, useRef, use } from "react";
 import { useRouter } from "next/navigation";
 import { SessionProvider } from "next-auth/react";
 import { ArrowLeft, Cloud } from "lucide-react";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DocumentEditor } from "@/components/docs/document-editor";
 import { AppSwitcher } from "@/components/shared/app-switcher";
+import { toast } from "sonner";
 
 interface DocumentData {
   id: string;
@@ -40,27 +41,67 @@ function DocEditorPage({ id }: { id: string }) {
       .finally(() => setLoading(false));
   }, [id, router]);
 
-  const save = useCallback(
-    async (content?: any, newTitle?: string) => {
-      if (!doc) return;
-      setSaving(true);
-      try {
-        const body: any = {};
-        if (content !== undefined) body.content = content;
-        if (newTitle !== undefined) body.title = newTitle;
+  // Edits waiting to be sent; only one PATCH is in flight at a time so an older
+  // request can never land after (and overwrite) a newer one.
+  const pendingRef = useRef<{ content?: any; title?: string }>({});
+  const inFlightRef = useRef<Promise<void> | null>(null);
 
-        await fetch(`/api/docs/${id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        setLastSaved(new Date());
-      } finally {
-        setSaving(false);
+  const runSaves = useCallback(async () => {
+    setSaving(true);
+    try {
+      while (pendingRef.current.content !== undefined || pendingRef.current.title !== undefined) {
+        const body = pendingRef.current;
+        pendingRef.current = {};
+        try {
+          const res = await fetch(`/api/docs/${id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          if (!res.ok) throw new Error(`Save failed (${res.status})`);
+          setLastSaved(new Date());
+        } catch (err) {
+          // Keep the unsaved fields unless newer edits have replaced them
+          pendingRef.current = { ...body, ...pendingRef.current };
+          throw err;
+        }
       }
+    } finally {
+      setSaving(false);
+    }
+  }, [id]);
+
+  const save = useCallback(
+    (content?: any, newTitle?: string): Promise<void> => {
+      if (content !== undefined) pendingRef.current.content = content;
+      if (newTitle !== undefined) pendingRef.current.title = newTitle;
+      if (!inFlightRef.current) {
+        const run: Promise<void> = runSaves()
+          .catch(() => {
+            setLastSaved(null);
+            toast.error("Failed to save changes");
+          })
+          .finally(() => {
+            if (inFlightRef.current === run) inFlightRef.current = null;
+          });
+        inFlightRef.current = run;
+      }
+      return inFlightRef.current;
     },
-    [doc, id]
+    [runSaves]
   );
+
+  // Warn before closing the tab while changes are still unsaved
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const p = pendingRef.current;
+      if (inFlightRef.current || p.content !== undefined || p.title !== undefined) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, []);
 
   const handleTitleChange = (newTitle: string) => {
     setTitle(newTitle);

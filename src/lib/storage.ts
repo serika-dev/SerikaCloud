@@ -273,9 +273,13 @@ export class LocalProvider implements StorageProvider {
   }
 
   private getFilePath(key: string) {
-    // Prevent directory traversal
-    const safeKey = key.replace(/\.\.\//g, "");
-    return path.join(this.baseDir, safeKey);
+    // Prevent directory traversal: the resolved path must stay inside baseDir.
+    // (Stripping "../" is not enough: "....//" collapses back into "../".)
+    const filePath = path.resolve(this.baseDir, key);
+    if (!key || key.includes("\0") || !filePath.startsWith(`${this.baseDir}${path.sep}`)) {
+      throw new Error("Invalid storage key");
+    }
+    return filePath;
   }
 
   async uploadStream(key: string, body: any, _contentType: string) {
@@ -284,7 +288,13 @@ export class LocalProvider implements StorageProvider {
     
     const nodeStream = body.getReader ? Readable.fromWeb(body as any) : body;
     const writeStream = createWriteStream(filePath);
-    await pipeline(nodeStream, writeStream);
+    try {
+      await pipeline(nodeStream, writeStream);
+    } catch (error) {
+      // Do not leave a truncated file behind when the source stream fails.
+      await fs.rm(filePath, { force: true });
+      throw error;
+    }
     return { Key: key };
   }
 
@@ -299,12 +309,9 @@ export class LocalProvider implements StorageProvider {
     const filePath = this.getFilePath(key);
     const stats = await fs.stat(filePath);
     
-    if (range) {
-      // Basic range support: "bytes=start-end"
-      const parts = range.replace(/bytes=/, "").split("-");
-      const start = parseInt(parts[0], 10);
-      const end = parts[1] ? parseInt(parts[1], 10) : stats.size - 1;
-      
+    const byteRange = range ? parseByteRange(range, stats.size) : null;
+    if (byteRange) {
+      const { start, end } = byteRange;
       return {
         body: createReadStream(filePath, { start, end }),
         contentLength: end - start + 1,
@@ -544,8 +551,62 @@ export async function bodyToBuffer(body: any): Promise<Buffer> {
       if (done) break;
       chunks.push(value);
     }
-    return Buffer.from(new Uint8Array(new Uint8Array(chunks.reduce((acc, c) => acc + c.length, 0))));
+    return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)));
   }
 
   return Buffer.from(body);
+}
+
+/**
+ * Parses a single HTTP byte range ("bytes=start-end", "bytes=start-" or
+ * "bytes=-suffix") against a file size. Returns null when the header should be
+ * ignored (malformed or multi-range: serve the whole file), and throws an
+ * InvalidRange error (HTTP 416) when the range cannot be satisfied.
+ */
+export function parseByteRange(range: string, size: number): { start: number; end: number } | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+  if (!match || (!match[1] && !match[2])) return null;
+  let start: number;
+  let end: number;
+  if (!match[1]) {
+    const suffix = Number(match[2]);
+    if (suffix === 0) throw invalidRange();
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+    if (match[2] && Number(match[2]) < start) return null;
+  }
+  if (!Number.isSafeInteger(start) || start >= size || end < start) throw invalidRange();
+  return { start, end };
+}
+
+function invalidRange() {
+  return Object.assign(new Error("Requested range not satisfiable"), {
+    name: "InvalidRange",
+    $metadata: { httpStatusCode: 416 },
+  });
+}
+
+/**
+ * Builds a Content-Disposition header that is safe for any filename: an ASCII
+ * fallback without quotes/control characters plus an RFC 5987 UTF-8 name.
+ */
+export function contentDisposition(type: "inline" | "attachment", fileName: string) {
+  const fallback = fileName.replace(/[^\x20-\x7e]|["\\%]/g, "_").trim() || "download";
+  const encoded = encodeURIComponent(fileName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${type}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
+const ACTIVE_CONTENT = /^(text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|application\/xml|text\/javascript|application\/javascript)\b/i;
+
+/**
+ * Headers that stop user-uploaded files from running script on the app's
+ * origin when they are opened inline (e.g. an uploaded .html or .svg).
+ */
+export function untrustedContentHeaders(mimeType: string): Record<string, string> {
+  const headers: Record<string, string> = { "X-Content-Type-Options": "nosniff" };
+  if (ACTIVE_CONTENT.test(mimeType)) headers["Content-Security-Policy"] = "sandbox";
+  return headers;
 }

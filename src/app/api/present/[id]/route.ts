@@ -37,7 +37,16 @@ export async function PATCH(
   }
 
   const { id } = await params;
-  const body = await req.json();
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  if (
+    (body.title !== undefined && typeof body.title !== "string") ||
+    (body.theme !== undefined && typeof body.theme !== "string")
+  ) {
+    return NextResponse.json({ error: "title and theme must be strings" }, { status: 400 });
+  }
 
   const existing = await prisma.presentation.findFirst({
     where: { id, userId: session.user.id },
@@ -52,7 +61,7 @@ export async function PATCH(
     data: {
       ...(body.title !== undefined && { title: body.title }),
       ...(body.theme !== undefined && { theme: body.theme }),
-      ...(body.shareId !== undefined && { shareId: body.shareId }),
+      // shareId is managed only through /api/present/[id]/share
     },
     include: {
       slides: { orderBy: { order: "asc" } },

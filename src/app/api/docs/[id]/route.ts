@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { Prisma } from "@prisma/client";
 
 // Ensure /serika/documents folder path exists for a user
 async function ensureDocumentsFolder(userId: string): Promise<string> {
@@ -101,7 +102,20 @@ export async function PATCH(
   }
 
   const { id } = await params;
-  const body = await req.json();
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  if (body.title !== undefined && typeof body.title !== "string") {
+    return NextResponse.json({ error: "title must be a string" }, { status: 400 });
+  }
+  if (
+    body.content !== undefined &&
+    body.content !== null &&
+    (typeof body.content !== "object" || Array.isArray(body.content))
+  ) {
+    return NextResponse.json({ error: "content must be an object" }, { status: 400 });
+  }
 
   const existing = await prisma.document.findFirst({
     where: { id, userId: session.user.id },
@@ -111,12 +125,12 @@ export async function PATCH(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
+  // shareId is managed only through /api/docs/[id]/share (random, unguessable ids)
   const document = await prisma.document.update({
     where: { id },
     data: {
       ...(body.title !== undefined && { title: body.title }),
-      ...(body.content !== undefined && { content: body.content }),
-      ...(body.shareId !== undefined && { shareId: body.shareId }),
+      ...(body.content !== undefined && { content: body.content ?? Prisma.DbNull }),
     },
   });
 

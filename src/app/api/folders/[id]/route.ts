@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { deleteFileFromB2 } from "@/lib/storage";
+import { cleanItemName, lockUserStorage, recalculateStorageUsed } from "@/lib/uploads";
 
 export async function DELETE(
   _req: NextRequest,
@@ -14,13 +15,26 @@ export async function DELETE(
     }
 
     const { id } = await ctx.params;
+    const userId = session.user.id;
+
+    // Check ownership before touching anything: the traversal below would
+    // otherwise collect (and delete) another user's files.
+    const folder = await prisma.folder.findFirst({
+      where: { id, userId },
+    });
+    if (!folder) {
+      return NextResponse.json({ error: "Folder not found" }, { status: 404 });
+    }
 
     // Recursive function to get all files in a folder and its children
-    async function getDeepFiles(folderId: string): Promise<any[]> {
-      const folder = await prisma.folder.findUnique({
-        where: { id: folderId },
+    const visited = new Set<string>();
+    async function getDeepFiles(folderId: string): Promise<{ b2Key: string }[]> {
+      if (visited.has(folderId)) return [];
+      visited.add(folderId);
+      const folder = await prisma.folder.findFirst({
+        where: { id: folderId, userId },
         include: {
-          files: true,
+          files: { select: { b2Key: true } },
           children: {
             select: { id: true },
           },
@@ -39,42 +53,21 @@ export async function DELETE(
 
     const allFiles = await getDeepFiles(id);
 
-    if (allFiles.length === 0) {
-      // If no files, just check if the folder exists and delete it
-      const folder = await prisma.folder.findFirst({
-        where: { id, userId: session.user.id },
-      });
-      if (!folder) {
-        return NextResponse.json({ error: "Folder not found" }, { status: 404 });
-      }
-    }
+    // Delete the top-level folder (cascades in DB) and recompute the quota from
+    // the remaining files, so every removed record is accounted for.
+    await prisma.$transaction(async (tx) => {
+      await lockUserStorage(tx, userId);
+      await tx.folder.deleteMany({ where: { id, userId } });
+      await recalculateStorageUsed(tx, userId);
+    });
 
-    // Delete all files from B2
-    let totalSizeFreed = BigInt(0);
+    // Delete all files from storage once their records are gone
     for (const file of allFiles) {
       try {
         await deleteFileFromB2(file.b2Key);
-        totalSizeFreed += file.size;
       } catch (e) {
         console.error(`Failed to delete B2 file ${file.b2Key}:`, e);
       }
-    }
-
-    // Delete the top-level folder (cascades in DB)
-    await prisma.folder.delete({
-      where: { id, userId: session.user.id },
-    });
-
-    // Update storage
-    if (totalSizeFreed > 0) {
-      await prisma.user.update({
-        where: { id: session.user.id },
-        data: {
-          storageUsed: {
-            decrement: totalSizeFreed,
-          },
-        },
-      });
     }
 
     return NextResponse.json({ message: "Folder and contents deleted successfully" });
@@ -98,11 +91,16 @@ export async function PATCH(
     }
 
     const { id } = await ctx.params;
-    const { name, parentId } = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+    const { parentId } = body;
+    const name = body.name === undefined ? undefined : cleanItemName(body.name);
 
-    if (name !== undefined && typeof name !== "string") {
+    if (name === null) {
       return NextResponse.json(
-        { error: "Folder name must be a string" },
+        { error: "Invalid folder name" },
         { status: 400 }
       );
     }
@@ -133,6 +131,21 @@ export async function PATCH(
           where: { id: parentId as string, userId: session.user.id },
         });
         if (!destFolder) return NextResponse.json({ error: "Destination folder not found" }, { status: 404 });
+        // Moving a folder into one of its own descendants would detach the
+        // subtree into a cycle. Walk up from the destination to the root.
+        const seen = new Set<string>();
+        let ancestorId: string | null = destFolder.parentId;
+        while (ancestorId && !seen.has(ancestorId)) {
+          if (ancestorId === id) {
+            return NextResponse.json({ error: "Cannot move a folder into one of its subfolders" }, { status: 400 });
+          }
+          seen.add(ancestorId);
+          const ancestor: { parentId: string | null } | null = await prisma.folder.findFirst({
+            where: { id: ancestorId, userId: session.user.id },
+            select: { parentId: true },
+          });
+          ancestorId = ancestor?.parentId ?? null;
+        }
         updateData.parentId = parentId;
       }
     }

@@ -2,6 +2,63 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import PptxGenJS from "pptxgenjs";
+import { getFileFromB2, bodyToBuffer } from "@/lib/storage";
+
+// RFC 6266 Content-Disposition: ASCII fallback plus UTF-8 filename* so quotes,
+// control characters and non-ASCII titles can't break or inject into the header.
+function attachmentHeader(title: string, ext: string): string {
+  const name = `${(title || "").trim() || "Untitled"}.${ext}`;
+  const fallback = name.replace(/[^\x20-\x7e]|["\\%;]/g, "_");
+  const encoded = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
+const MAX_EMBED_BYTES = 25 * 1024 * 1024;
+const DATA_IMAGE = /^data:(image\/(?:png|jpeg|gif|webp));base64,([a-z0-9+/=\s]+)$/i;
+
+// Resolve a slide image to base64 data for pptxgenjs. Only data: URIs and the
+// user's own stored files are embedded: handing arbitrary `src` values to
+// pptxgenjs would make the server fetch any URL (SSRF) or read local files.
+async function resolveImageData(src: string, userId: string): Promise<string | null> {
+  const dataMatch = src.match(DATA_IMAGE);
+  if (dataMatch) return `${dataMatch[1].toLowerCase()};base64,${dataMatch[2].replace(/\s/g, "")}`;
+
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent(new URL(src, "http://localhost").pathname);
+  } catch {
+    return null;
+  }
+
+  let file: { b2Key: string; mimeType: string; size: bigint } | null = null;
+  const idMatch = pathname.match(/^\/api\/files\/([^/]+)\//);
+  if (idMatch) {
+    file = await prisma.file.findFirst({
+      where: { id: idMatch[1], userId },
+      select: { b2Key: true, mimeType: true, size: true },
+    });
+  } else {
+    // Legacy presigned storage URLs for images uploaded to /serika/images
+    const legacyPrefix = `serika/images/${userId}/`;
+    const idx = pathname.indexOf(legacyPrefix);
+    if (idx >= 0) {
+      file = await prisma.file.findFirst({
+        where: { b2Key: pathname.slice(idx), userId },
+        select: { b2Key: true, mimeType: true, size: true },
+      });
+    }
+  }
+
+  if (!file || !/^image\/(png|jpeg|gif|webp)$/.test(file.mimeType) || file.size > MAX_EMBED_BYTES) {
+    return null;
+  }
+  const res = await getFileFromB2(file.b2Key);
+  const buffer = await bodyToBuffer(res.body);
+  return `${file.mimeType};base64,${buffer.toString("base64")}`;
+}
 
 export async function GET(
   req: NextRequest,
@@ -48,7 +105,7 @@ export async function GET(
     return new NextResponse(data, {
       headers: {
         "Content-Type": "application/json",
-        "Content-Disposition": `attachment; filename="${encodeURIComponent(presentation.title)}.sppt"`,
+        "Content-Disposition": attachmentHeader(presentation.title, "sppt"),
       },
     });
   }
@@ -92,9 +149,10 @@ export async function GET(
             valign: "middle",
             wrap: true,
           });
-        } else if (el.type === "image" && el.src) {
+        } else if (el.type === "image" && typeof el.src === "string" && el.src) {
           try {
-            pptxSlide.addImage({ path: el.src, x, y, w, h });
+            const data = await resolveImageData(el.src, session.user.id);
+            if (data) pptxSlide.addImage({ data, x, y, w, h });
           } catch {
             // Skip images that can't be loaded
           }
@@ -128,7 +186,7 @@ export async function GET(
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "Content-Disposition": `attachment; filename="${encodeURIComponent(presentation.title)}.pptx"`,
+        "Content-Disposition": attachmentHeader(presentation.title, "pptx"),
       },
     });
   }

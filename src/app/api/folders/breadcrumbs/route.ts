@@ -19,7 +19,9 @@ export async function GET(request: Request) {
     const breadcrumbs: { id: string; name: string }[] = [];
     let currentId: string | null = folderId;
 
-    while (currentId) {
+    const seen = new Set<string>();
+    while (currentId && !seen.has(currentId)) {
+      seen.add(currentId);
       const folder: { id: string; name: string; parentId: string | null } | null = await prisma.folder.findFirst({
         where: { id: currentId, userId: session.user.id },
         select: { id: true, name: true, parentId: true },

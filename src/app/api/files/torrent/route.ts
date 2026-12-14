@@ -3,10 +3,9 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { uploadFileToB2 } from "@/lib/storage";
 import { nanoid } from "nanoid";
-import { createHash } from "crypto";
-
-// Default torrents folder path
-const TORRENTS_FOLDER_PATH = "serika/torrents";
+import { createHash, randomUUID } from "crypto";
+import { generateB2Key } from "@/lib/utils";
+import { lockUserStorage, recalculateStorageUsed } from "@/lib/uploads";
 
 // Size limits
 const MAX_TOTAL_SIZE = 10 * 1024 * 1024 * 1024; // 10GB total
@@ -225,7 +224,9 @@ export async function POST(req: Request) {
   }
 
   try {
-    const { fileId, folderId } = await req.json();
+    const body = await req.json().catch(() => null);
+    const fileId = typeof body?.fileId === "string" ? body.fileId : undefined;
+    const folderId = typeof body?.folderId === "string" ? body.folderId : undefined;
 
     if (!fileId && !folderId) {
       return NextResponse.json(
@@ -236,6 +237,7 @@ export async function POST(req: Request) {
 
     let files: FileInfo[] = [];
     let torrentName: string;
+    let contentName: string;
     let stats = { totalSize: 0, count: 0 };
 
     if (fileId) {
@@ -260,6 +262,7 @@ export async function POST(req: Request) {
         name: file.name,
         length: fileSize,
       });
+      contentName = file.name;
       torrentName = `${file.name}.torrent`;
       stats = { totalSize: fileSize, count: 1 };
     } else if (folderId) {
@@ -282,6 +285,7 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
+      contentName = folder.name;
       torrentName = `${folder.name}.torrent`;
     } else {
       return NextResponse.json({ error: "Invalid request" }, { status: 400 });
@@ -290,7 +294,7 @@ export async function POST(req: Request) {
     // Generate torrent file using fast method (no file content needed)
     const torrentBuffer = generateTorrentFile(
       files,
-      torrentName.replace(".torrent", ""),
+      contentName,
       `Created with SerikaCloud - ${files.length} files, ${formatBytes(stats.totalSize)}`,
       "SerikaCloud"
     );
@@ -298,8 +302,9 @@ export async function POST(req: Request) {
     // Ensure torrents folder exists
     const torrentsFolder = await ensureTorrentsFolder(session.user.id);
 
-    // Upload torrent file to storage
-    const torrentB2Key = `${TORRENTS_FOLDER_PATH}/${session.user.id}/${nanoid()}-${torrentName}`;
+    // Upload torrent file to storage. The key must not contain the raw user
+    // filename (it may contain path separators or exceed NAME_MAX locally).
+    const torrentB2Key = generateB2Key(session.user.id, randomUUID());
     await uploadFileToB2(
       torrentB2Key,
       torrentBuffer,
@@ -307,22 +312,22 @@ export async function POST(req: Request) {
       torrentBuffer.length
     );
 
-    // Create file record in database
-    const torrentFile = await prisma.file.create({
-      data: {
-        name: torrentName,
-        mimeType: "application/x-bittorrent",
-        size: BigInt(torrentBuffer.length),
-        b2Key: torrentB2Key,
-        userId: session.user.id,
-        folderId: torrentsFolder.id,
-      },
-    });
-
-    // Update storage used
-    await prisma.user.update({
-      where: { id: session.user.id },
-      data: { storageUsed: { increment: BigInt(torrentBuffer.length) } },
+    // Create file record in database and update storage used together
+    const userId = session.user.id;
+    const torrentFile = await prisma.$transaction(async (tx) => {
+      await lockUserStorage(tx, userId);
+      const record = await tx.file.create({
+        data: {
+          name: torrentName,
+          mimeType: "application/x-bittorrent",
+          size: BigInt(torrentBuffer.length),
+          b2Key: torrentB2Key,
+          userId,
+          folderId: torrentsFolder.id,
+        },
+      });
+      await recalculateStorageUsed(tx, userId);
+      return record;
     });
 
     // Create share link for the torrent
@@ -345,7 +350,7 @@ export async function POST(req: Request) {
         name: torrentFile.name,
         size: Number(torrentFile.size),
       },
-      shareUrl: `${baseUrl}/s/${shareLink.shortId}`,
+      shareUrl: `${baseUrl}/share/${shareLink.shortId}/${encodeURIComponent(torrentFile.name)}`,
       downloadUrl: `${baseUrl}/api/files/${torrentFile.id}/${encodeURIComponent(torrentFile.name)}`,
     });
   } catch (error: any) {

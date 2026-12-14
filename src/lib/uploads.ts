@@ -111,6 +111,43 @@ export async function checkUploadDestination(db: Database, userId: string, metad
   return used;
 }
 
+/** Serializes storage accounting for a user until the surrounding transaction ends. */
+export async function lockUserStorage(db: Database, userId: string) {
+  await db.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+}
+
+/**
+ * Sets storageUsed to the total size of the user's files. Call after
+ * lockUserStorage in the same transaction as the file changes; unlike
+ * increment/decrement this cannot double count or go negative.
+ */
+export async function recalculateStorageUsed(db: Database, userId: string) {
+  const aggregate = await db.file.aggregate({ where: { userId }, _sum: { size: true } });
+  const used = aggregate._sum.size ?? BigInt(0);
+  await db.user.update({ where: { id: userId }, data: { storageUsed: used } });
+  return used;
+}
+
+/** Validates a user-supplied file or folder name. Returns the trimmed name or null. */
+export function cleanItemName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const name = value.trim();
+  if (!name || name.length > 255 || /[\x00-\x1f\x7f]/.test(name)) return null;
+  return name;
+}
+
+/**
+ * Splits a ZIP entry path into folder/file name segments. Returns null for
+ * entries that try to escape the extraction folder ("..", absolute paths).
+ */
+export function zipEntrySegments(entryPath: string): string[] | null {
+  const segments = entryPath.split(/[\\/]+/).filter((part) => part && part !== ".");
+  if (segments.length === 0 || segments.some((part) => part === "..") || /^([\\/]|[a-zA-Z]:)/.test(entryPath)) {
+    return null;
+  }
+  return segments.map((part) => part.replace(/[\x00-\x1f\x7f]/g, "_").slice(0, 255));
+}
+
 export async function initiateUpload(userId: string, metadata: UploadMetadata) {
   if (metadata.size === 0) throw new UploadError("Use the single-request endpoint for empty files.");
   signingSecret(); // Validate configuration before allocating storage.

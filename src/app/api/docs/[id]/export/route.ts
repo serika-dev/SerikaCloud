@@ -8,7 +8,22 @@ import {
   TextRun,
   HeadingLevel,
   AlignmentType,
+  LevelFormat,
 } from "docx";
+
+// RFC 6266 Content-Disposition: ASCII fallback plus UTF-8 filename* so quotes,
+// control characters and non-ASCII titles can't break or inject into the header.
+function attachmentHeader(title: string, ext: string): string {
+  const name = `${(title || "").trim() || "Untitled"}.${ext}`;
+  const fallback = name.replace(/[^\x20-\x7e]|["\\%;]/g, "_");
+  const encoded = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
+const HEX_COLOR = /^#?([0-9a-f]{6})$/i;
 
 function tiptapToDocxParagraphs(node: any): Paragraph[] {
   const paragraphs: Paragraph[] = [];
@@ -108,15 +123,19 @@ function extractTextRuns(block: any): TextRun[] {
         if (mark.type === "superscript") opts.superScript = true;
         if (mark.type === "subscript") opts.subScript = true;
         if (mark.type === "textStyle") {
-          if (mark.attrs?.color) opts.color = mark.attrs.color.replace("#", "");
+          const color = typeof mark.attrs?.color === "string" ? mark.attrs.color.match(HEX_COLOR) : null;
+          if (color) opts.color = color[1];
           if (mark.attrs?.fontSize) {
             const px = parseInt(mark.attrs.fontSize);
             if (px) opts.size = px * 1.5; // rough px to half-point
           }
-          if (mark.attrs?.fontFamily) opts.font = mark.attrs.fontFamily.split(",")[0].trim();
+          if (typeof mark.attrs?.fontFamily === "string") opts.font = mark.attrs.fontFamily.split(",")[0].trim();
         }
-        if (mark.type === "highlight" && mark.attrs?.color) {
-          opts.highlight = mark.attrs.color;
+        if (mark.type === "highlight") {
+          // w:highlight only accepts named colours; use shading for arbitrary hex values
+          const hl = typeof mark.attrs?.color === "string" ? mark.attrs.color.match(HEX_COLOR) : null;
+          if (hl) opts.shading = { type: "clear", color: "auto", fill: hl[1] };
+          else opts.highlight = "yellow";
         }
       }
 
@@ -171,7 +190,7 @@ export async function GET(
     return new NextResponse(data, {
       headers: {
         "Content-Type": "application/json",
-        "Content-Disposition": `attachment; filename="${encodeURIComponent(document.title)}.sdoc"`,
+        "Content-Disposition": attachmentHeader(document.title, "sdoc"),
       },
     });
   }
@@ -180,6 +199,17 @@ export async function GET(
     const paragraphs = tiptapToDocxParagraphs(document.content as any);
 
     const doc = new DocxDocument({
+      // Ordered lists reference this numbering; without it the .docx is corrupt
+      numbering: {
+        config: [
+          {
+            reference: "default-numbering",
+            levels: [
+              { level: 0, format: LevelFormat.DECIMAL, text: "%1.", alignment: AlignmentType.START },
+            ],
+          },
+        ],
+      },
       sections: [
         {
           children: paragraphs.length > 0 ? paragraphs : [new Paragraph("")],
@@ -192,7 +222,7 @@ export async function GET(
     return new NextResponse(new Uint8Array(buffer), {
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "Content-Disposition": `attachment; filename="${encodeURIComponent(document.title)}.docx"`,
+        "Content-Disposition": attachmentHeader(document.title, "docx"),
       },
     });
   }
