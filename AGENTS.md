@@ -90,6 +90,9 @@ Follow SerikaMoe's `docs/design.md`: dark only (no theme switch), serika.moe's v
 - **PDF/Text**: Rendered via sandboxed iframes.
 - **Scaling**: Previews use `sm:max-w-4xl` for a spacious feel on desktop.
 
+## 🗄️ Schema changes
+Edit `prisma/schema.prisma`; `bun run start` applies it on deploy (`scripts/migrate.ts`: `prisma/sql/*.sql`, then `prisma db push` without `--accept-data-loss`). Anything `db push` would refuse (unique index on existing data, NOT NULL changes, renames) goes in a new numbered, idempotent `prisma/sql/NNN_name.sql`.
+
 ## 🧪 Tests
 `bun run test` (upload suites + `tests/accounts.test.ts`) and `npx tsc --noEmit` before every commit.
 

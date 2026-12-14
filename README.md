@@ -45,9 +45,9 @@ SerikaCloud is Serika's office suite: file storage (Cloud), documents (Docs), em
    cp .env.example .env
    # Edit .env with your database and storage credentials
    ```
-4. Push database schema:
+4. Set up the database (also runs automatically on every `bun run start`):
    ```bash
-   npx prisma db push
+   bun run db:migrate
    ```
 5. Run the development server:
    ```bash
@@ -77,10 +77,8 @@ Accounts registers the four callbacks (`https://{cloud,write,mail,present}.serik
 for product `serika-cloud`. Outside production, `http://localhost:*` callbacks work too.
 
 **Existing users** keep their files: the first time someone signs in with a Serika account
-whose (verified) email matches a SerikaCloud user, that user is linked to it. Apply the
-schema change before deploying: `bun x prisma db push` (or run
-`prisma/migrations/20261214_serika_accounts/migration.sql`). Sessions from before the
-switch are signed out once.
+whose (verified) email matches a SerikaCloud user, that user is linked to it. Sessions from
+before the switch are signed out once.
 
 ## 📦 Self-Hosting & Local Storage
 
@@ -92,6 +90,15 @@ SerikaCloud is designed to be easily self-hosted on Linux servers. To use local 
    LOCAL_STORAGE_PATH="/media/your-hard-drive/serika-data"
    ```
 2. The application will automatically create the directory structure and manage files locally while maintaining full performance.
+
+### Database migrations on deploy
+
+`bun run start` first runs `scripts/migrate.ts`: every idempotent `prisma/sql/*.sql` in name
+order, then `prisma db push` (never with `--accept-data-loss`). A step that fails is logged
+and the app starts on the existing schema; set `MIGRATE_STRICT=1` to stop instead, or
+`SKIP_DB_MIGRATE=1` to skip. Put changes `db push` won't make unattended (unique indexes,
+NOT NULL changes, data fixes) in a new numbered `prisma/sql/` file written to be safe to run
+again.
 
 ### Mail webhooks
 
