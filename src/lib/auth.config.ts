@@ -121,15 +121,16 @@ export const authConfig = {
   callbacks: {
     async jwt({ token, user }) {
       if (user) {
-        token.id = user.id;
-        token.isAdmin = (user as any).isAdmin;
+        token.id = user.id as string;
+        token.isAdmin = user.isAdmin === true;
       }
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
         session.user.id = token.id as string;
-        (session.user as any).isAdmin = token.isAdmin as boolean;
+        session.user.isAdmin = token.isAdmin === true;
+        session.user.image = (token.picture as string | null | undefined) ?? null;
       }
       return session;
     },

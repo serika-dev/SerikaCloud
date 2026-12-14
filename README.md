@@ -1,6 +1,6 @@
 # 🌌 SerikaCloud
 
-SerikaCloud is a modern, high-performance, and visually stunning cloud storage solution built for hte next generation of file management. It combines a premium glassmorphic UI with robust features like secure archive management, recursive folder operations, and dual-mode storage (S3/Cloud or Local Filesystem).
+SerikaCloud is Serika's office suite: file storage (Cloud), documents (Docs), email (Mail) and slides (Present), signed in with your Serika account. It has secure archive management, recursive folder operations, and dual-mode storage (S3/Cloud or Local Filesystem).
 
 
 
@@ -8,7 +8,8 @@ SerikaCloud is a modern, high-performance, and visually stunning cloud storage s
 
 ## ✨ Features
 
-- **💎 Premium Aesthetic**: A unique glassmorphic design system using Tailwind CSS and Framer Motion for smooth, dynamic interactions.
+- **🎨 serika.moe's look**: dark only, serika.moe's violet, Outfit, big tight headings (the SerikaMoe brand style).
+- **🔑 One Serika account**: sign in with Serika Accounts (passkeys, Discord, GitHub, 2FA) across Cloud, Docs, Mail and Present.
 - **📁 Advanced File Management**:
   - **Zip & Share**: Recursively zip entire folders and generate share links in one click.
   - **Secure Extraction**: Safely extract `.zip` files with automatic filtering of dangerous executables.
@@ -20,7 +21,7 @@ SerikaCloud is a modern, high-performance, and visually stunning cloud storage s
 - **🔌 Modular Storage Layer**:
   - **S3 Mode**: Native support for S3-compatible providers (Backblaze B2, AWS, etc.).
   - **Local Mode**: Self-host using your own Linux server's local disk or `/media/` mounts.
-- **⚡ Performance**: Built with **Next.js 15 (App Router)** and **Bun** for blazing-fast execution and streaming-native file operations.
+- **⚡ Performance**: Built with **Next.js 16 (App Router)** and **Bun** for blazing-fast execution and streaming-native file operations.
 - **🛠️ Self-Healing**: Automated storage quota repairs ensure your account always reflects actual usage.
 
 ## 🚀 Quick Start
@@ -30,7 +31,7 @@ SerikaCloud is a modern, high-performance, and visually stunning cloud storage s
 - PostgreSQL database.
 
 ### Installation
-1. Clone hte repository:
+1. Clone the repository:
    ```bash
    git clone https://github.com/serika-dev/SerikaCloud.git
    cd SerikaCloud
@@ -48,10 +49,38 @@ SerikaCloud is a modern, high-performance, and visually stunning cloud storage s
    ```bash
    npx prisma db push
    ```
-5. Run hte development server:
+5. Run the development server:
    ```bash
    bun dev
    ```
+
+## 🔑 Sign-in with Serika Accounts
+
+SerikaCloud has no passwords of its own: everyone signs in with their Serika account
+(accounts.serika.dev) through the sign-in hand-off. The browser goes to accounts, signs in
+there with any method (password, passkey, Discord, GitHub, email link, 2FA) and comes back
+to `/api/auth/accounts/callback` with a one-time code that only this server can redeem
+(service key + PKCE). The accounts session is re-checked every few minutes, so signing out
+everywhere, a ban or a suspension on accounts also ends the SerikaCloud session.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `SERIKA_ACCOUNTS_SERVICE_KEY` | (falls back to `AUTH_SERVICE_INTERNAL_KEY`) | SerikaCloud's key on accounts (`SERVICE_CLIENTS` entry `serika-cloud=…`). Required. |
+| `SERIKA_ACCOUNTS_URL` | `https://accounts.serika.dev` | Where browsers sign in. |
+| `SERIKA_ACCOUNTS_INTERNAL_URL` | the public URL | Server-to-server address, if different. |
+| `SERIKA_ACCOUNTS_PRODUCT` | `serika-cloud` | Hand-off product id. |
+| `SERIKA_ACCOUNTS_RECHECK_SECONDS` | `300` | How often a session is re-verified. |
+| `ADMIN_EMAILS` | | Comma-separated emails made SerikaCloud admins on sign-in (`ADMIN_USER` still counts). |
+| `AUTH_SECRET` | | Auth.js secret for SerikaCloud's own session cookie. |
+
+Accounts registers the four callbacks (`https://{cloud,write,mail,present}.serika.dev/api/auth/accounts/callback`)
+for product `serika-cloud`. Outside production, `http://localhost:*` callbacks work too.
+
+**Existing users** keep their files: the first time someone signs in with a Serika account
+whose (verified) email matches a SerikaCloud user, that user is linked to it. Apply the
+schema change before deploying: `bun x prisma db push` (or run
+`prisma/migrations/20261214_serika_accounts/migration.sql`). Sessions from before the
+switch are signed out once.
 
 ## 📦 Self-Hosting & Local Storage
 
@@ -64,6 +93,12 @@ SerikaCloud is designed to be easily self-hosted on Linux servers. To use local 
    ```
 2. The application will automatically create the directory structure and manage files locally while maintaining full performance.
 
+### Mail webhooks
+
+`MAIL_WEBHOOK_SECRET` is required for `/api/mail/incoming` (the MTA sends it as a bearer
+token). SES receipt via SNS needs `SES_SNS_TOPIC_ARN` (comma-separated allowed) and
+`SES_S3_BUCKET_NAME`; messages are signature-checked and must name that topic and bucket.
+
 ### Large uploads behind Cloudflare / Coolify
 
 Browser uploads use authenticated multipart requests, normally **16 MiB per request**, so a multi-gigabyte file does not exceed Cloudflare's per-request upload limit. Backblaze/S3 assembles the parts in object storage; local storage assembles them on disk. Failed chunks are retried individually, and the file becomes visible only after its size and quota have been checked.
@@ -75,7 +110,7 @@ Browser uploads use authenticated multipart requests, normally **16 MiB per requ
 - For local storage, mount a persistent `LOCAL_STORAGE_PATH`, shared between replicas. Staging uses its `.uploads` directory and final assembly temporarily needs enough disk for both the parts and the finished file. Abandoned session directories older than 24 hours can be removed; never remove active sessions.
 - A JSON `413` with code `STORAGE_QUOTA_EXCEEDED` means the account lacks space; an HTML `413` generally comes from a proxy body limit. The uploader displays the specific error and does not repeatedly retry permanent failures.
 
-Run upload regression checks with `bun run test:uploads`. The suites run separately to isolate mocked database/auth modules from the real local-storage tests.
+Run all tests with `bun run test`, or only the upload regression checks with `bun run test:uploads`. The suites run separately to isolate mocked database/auth modules from the real local-storage tests.
 
 ## 🤖 Agent Friendly
 
@@ -83,10 +118,10 @@ This repository includes an `AGENTS.md` file designed to help AI coding assistan
 
 ## 🤝 Contributing
 
-We welcome contributions! Please see our [CONTRIBUTING.md](CONTRIBUTING.md) for hte PR guide and branching conventions.
+We welcome contributions! Please see our [CONTRIBUTING.md](CONTRIBUTING.md) for the PR guide and branching conventions.
 
 ## 📄 License & Compliance
 
-SerikaCloud is licensed under hte [MIT License](LICENSE). 
+SerikaCloud is licensed under the [MIT License](LICENSE). 
 
 For a comprehensive list of third-party packages and their respective licenses, please refer to [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

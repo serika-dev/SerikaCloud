@@ -7,9 +7,9 @@ This document provides essential context for AI agents working on the Serika cod
 - **Runtime**: Bun
 - **Language**: TypeScript
 - **Database**: PostgreSQL with Prisma ORM
-- **Authentication**: NextAuth.js (shared across all apps)
+- **Authentication**: Serika Accounts sign-in hand-off (`src/lib/accounts.ts`), kept in an Auth.js (NextAuth v5) JWT session shared across all apps. No local passwords or registration.
 - **Storage Layer**: Modular abstraction (`src/lib/storage.ts`) supporting S3 (Backblaze B2) and Local Filesystem.
-- **Styling**: Tailwind CSS with Framer Motion for animations.
+- **Styling**: Tailwind CSS 4, dark only, in the SerikaMoe / serika.moe brand style (see Design below).
 - **UI Components**: Base UI / Shadcn UI inspired components.
 - **Rich Text**: TipTap (ProseMirror-based) for SerikaDocs editor.
 
@@ -60,7 +60,22 @@ The app supports dual-mode storage controlled by `STORAGE_PROVIDER` (.env):
 - **Group Mailboxes**: Shared inboxes (e.g. `support@acme.com`) linked to user groups or org-wide catch-all. Incoming webhook routes to group mailboxes.
 - **Ticketing**: Ticket system per org with priorities (URGENT/HIGH/MEDIUM/LOW), statuses (OPEN/IN_PROGRESS/WAITING/RESOLVED/CLOSED), assignment, and internal notes.
 - **Invites**: Token-based invite system with email verification and role assignment.
+- **Webhooks**: `MAIL_WEBHOOK_SECRET` is required (constant-time compare); SNS needs `SES_SNS_TOPIC_ARN` and `SES_S3_BUCKET_NAME` and is signature-verified.
 - **IMAP Access**: Users generate app passwords via `/api/mail/imap` for external mail clients. Passwords are bcrypt-hashed; plaintext shown once on creation.
+
+## 🔑 Authentication (Serika Accounts)
+- `GET /api/auth/accounts/start?returnTo=` → accounts `/api/auth/handoff/start` (PKCE verifier + state in the httpOnly `serika_cloud_handoff` cookie).
+- `GET /api/auth/accounts/callback?code&state` → `signIn("serika-accounts")` (provider in `src/lib/auth.ts`) redeems the code with `POST /internal/auth/exchange-code` and upserts the local user (`src/lib/accounts-users.ts`: by `accountsId`, else by verified email, else new).
+- The accounts token lives in the encrypted session JWT; the Node `jwt` callback re-verifies it (`/internal/verify`) every `SERIKA_ACCOUNTS_RECHECK_SECONDS` and ends the session when accounts says no. Accounts being unreachable keeps the session.
+- `session.user` has `id`, `isAdmin`, `name`, `email`, `image` (types in `src/types/next-auth.d.ts`). Admin APIs still re-check `User.isAdmin` in the database.
+- The accounts side (serika-accounts repo): product `serika-cloud` in `src/security/handoff.ts` (callbacks), `internalAccess.ts` (verify, get-user, auth/exchange-code) and `redirects.ts` (trusted hosts).
+
+## 🎨 Design
+Follow SerikaMoe's `docs/design.md`: dark only (no theme switch), serika.moe's violet (`bg-primary`, `text-violet`), Outfit, near-black surfaces.
+- Page titles: `PageHeader` from `src/components/brand.tsx` (`text-4xl md:text-6xl font-black uppercase italic tracking-tighter`) with one muted meta line and one primary action.
+- Groups: `Panel` (one quiet `rounded-xl border-white/[0.08] bg-white/[0.02]` container of rows); headline numbers: `StatStrip`; empty states: `EmptyState` (dashed box).
+- No pill chips or coloured badges: states are a coloured dot plus text, kinds are plain muted text. No glows, glass, gradients or pulsing. Buttons may be round.
+- Docs, Mail and Present use `SuiteTopBar`; Cloud uses the sidebar in `components/layout`.
 
 ## 🔧 Core Conventions
 1. **File Keys**: Always generated via `generateB2Key(userId, fileName)` to ensure uniqueness and user isolation.
@@ -74,6 +89,9 @@ The app supports dual-mode storage controlled by `STORAGE_PROVIDER` (.env):
 - **Images**: Direct rendering.
 - **PDF/Text**: Rendered via sandboxed iframes.
 - **Scaling**: Previews use `sm:max-w-4xl` for a spacious feel on desktop.
+
+## 🧪 Tests
+`bun run test` (upload suites + `tests/accounts.test.ts`) and `npx tsc --noEmit` before every commit.
 
 ## 🚧 Current WIP / Gotchas
 - **BigInt Serialization**: Prisma `BigInt` (size/storageUsed) must be converted to `Number` before sending in JSON responses.

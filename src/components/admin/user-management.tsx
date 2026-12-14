@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { Fragment, useState, useEffect, useCallback } from "react";
 import { formatDistanceToNow } from "date-fns";
 import {
   Search,
@@ -54,6 +54,7 @@ interface UserWithStats {
   email: string;
   name: string;
   emailVerified: boolean;
+  accountsLinked: boolean;
   isAdmin: boolean;
   createdAt: string;
   updatedAt: string;
@@ -85,7 +86,7 @@ export function UserManagement() {
     perPage: 20,
   });
   const [search, setSearch] = useState("");
-  const [verifiedFilter, setVerifiedFilter] = useState<string | null>(null);
+  const [linkedFilter, setLinkedFilter] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [expandedUsers, setExpandedUsers] = useState<Set<string>>(new Set());
@@ -98,7 +99,7 @@ export function UserManagement() {
       const params = new URLSearchParams();
       params.set("page", pagination.page.toString());
       if (search) params.set("search", search);
-      if (verifiedFilter) params.set("verified", verifiedFilter);
+      if (linkedFilter) params.set("linked", linkedFilter);
 
       const res = await fetch(`/api/admin/users?${params}`);
       if (!res.ok) throw new Error("Failed to fetch users");
@@ -111,7 +112,7 @@ export function UserManagement() {
     } finally {
       setLoading(false);
     }
-  }, [pagination.page, search, verifiedFilter]);
+  }, [pagination.page, search, linkedFilter]);
 
   useEffect(() => {
     fetchUsers();
@@ -127,49 +128,6 @@ export function UserManagement() {
       }
       return next;
     });
-  };
-
-  const handleVerify = async (userId: string) => {
-    setActionLoading(userId);
-    try {
-      const res = await fetch(`/api/admin/users/${userId}/verify`, {
-        method: "POST",
-      });
-
-      if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.error || "Failed to verify user");
-      }
-
-      const data = await res.json();
-      toast.success(data.message);
-      fetchUsers();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to verify user");
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleResendVerification = async (userId: string) => {
-    setActionLoading(userId);
-    try {
-      const res = await fetch(`/api/admin/users/${userId}/resend-verification`, {
-        method: "POST",
-      });
-
-      if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.error || "Failed to resend email");
-      }
-
-      const data = await res.json();
-      toast.success(data.message);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to resend email");
-    } finally {
-      setActionLoading(null);
-    }
   };
 
   const handleToggleAdmin = async (user: UserWithStats) => {
@@ -273,20 +231,20 @@ export function UserManagement() {
           <DropdownMenuTrigger>
             <Button variant="outline" className="gap-2">
               <Filter className="h-4 w-4" />
-              {verifiedFilter === null && "All Users"}
-              {verifiedFilter === "true" && "Verified Only"}
-              {verifiedFilter === "false" && "Unverified Only"}
+              {linkedFilter === null && "All users"}
+              {linkedFilter === "true" && "Signed in with Serika"}
+              {linkedFilter === "false" && "Not signed in yet"}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => setVerifiedFilter(null)}>
-              All Users
+            <DropdownMenuItem onClick={() => setLinkedFilter(null)}>
+              All users
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setVerifiedFilter("true")}>
-              Verified Only
+            <DropdownMenuItem onClick={() => setLinkedFilter("true")}>
+              Signed in with Serika
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setVerifiedFilter("false")}>
-              Unverified Only
+            <DropdownMenuItem onClick={() => setLinkedFilter("false")}>
+              Not signed in yet
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -302,7 +260,7 @@ export function UserManagement() {
                 <th className="px-4 py-3 text-left font-semibold text-zinc-600 dark:text-zinc-400">Status</th>
                 <th className="px-4 py-3 text-left font-semibold text-zinc-600 dark:text-zinc-400">Resources</th>
                 <th className="px-4 py-3 text-left font-semibold text-zinc-600 dark:text-zinc-400">Joined</th>
-                <th className="px-4 py-3 text-right font-semibold text-zinc-600 dark:text-zinc-400">Quick Actions</th>
+                <th className="px-4 py-3 text-right font-semibold text-zinc-600 dark:text-zinc-400"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -321,9 +279,8 @@ export function UserManagement() {
                 </tr>
               ) : (
                 users.map((user) => (
-                  <>
+                  <Fragment key={user.id}>
                     <tr
-                      key={user.id}
                       className="border-b border-zinc-100 dark:border-[#1a1a1a] last:border-0 hover:bg-zinc-50 dark:hover:bg-[#111] cursor-pointer"
                       onClick={() => toggleExpanded(user.id)}
                     >
@@ -353,23 +310,10 @@ export function UserManagement() {
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        {user.emailVerified ? (
-                          <Badge
-                            variant="outline"
-                            className="bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20"
-                          >
-                            <CheckCircle className="h-3 w-3 mr-1" />
-                            Verified
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="outline"
-                            className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20"
-                          >
-                            <XCircle className="h-3 w-3 mr-1" />
-                            Unverified
-                          </Badge>
-                        )}
+                        <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                          <span className={`size-1.5 rounded-full ${user.accountsLinked ? "bg-ok" : "bg-warn"}`} />
+                          {user.accountsLinked ? "Serika account" : "Not signed in yet"}
+                        </span>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-2 text-xs">
@@ -396,44 +340,6 @@ export function UserManagement() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-2">
-                          {!user.emailVerified && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-8 gap-1 text-green-600 border-green-500/20 hover:bg-green-500/10"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleVerify(user.id);
-                                }}
-                                disabled={actionLoading === user.id}
-                              >
-                                {actionLoading === user.id ? (
-                                  <RefreshCw className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <CheckCircle className="h-3 w-3" />
-                                )}
-                                Verify
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-8 gap-1"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleResendVerification(user.id);
-                                }}
-                                disabled={actionLoading === user.id}
-                              >
-                                {actionLoading === user.id ? (
-                                  <RefreshCw className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <Mail className="h-3 w-3" />
-                                )}
-                                Resend
-                              </Button>
-                            </>
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -598,7 +504,7 @@ export function UserManagement() {
                         </td>
                       </tr>
                     )}
-                  </>
+                  </Fragment>
                 ))
               )}
             </tbody>

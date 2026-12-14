@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import type { Prisma } from "@prisma/client";
 
 const ITEMS_PER_PAGE = 20;
 
@@ -20,11 +21,11 @@ export async function GET(req: NextRequest) {
   }
 
   const { searchParams } = new URL(req.url);
-  const page = parseInt(searchParams.get("page") || "1");
+  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
   const search = searchParams.get("search") || "";
-  const verified = searchParams.get("verified");
+  const linked = searchParams.get("linked");
 
-  const where: any = {};
+  const where: Prisma.UserWhereInput = {};
 
   if (search) {
     where.OR = [
@@ -33,10 +34,11 @@ export async function GET(req: NextRequest) {
     ];
   }
 
-  if (verified === "true") {
-    where.emailVerified = true;
-  } else if (verified === "false") {
-    where.emailVerified = false;
+  // Linked = has signed in with their Serika account at least once.
+  if (linked === "true") {
+    where.accountsId = { not: null };
+  } else if (linked === "false") {
+    where.accountsId = null;
   }
 
   const skip = (page - 1) * ITEMS_PER_PAGE;
@@ -49,6 +51,7 @@ export async function GET(req: NextRequest) {
         email: true,
         name: true,
         emailVerified: true,
+        accountsId: true,
         isAdmin: true,
         createdAt: true,
         updatedAt: true,
@@ -72,8 +75,9 @@ export async function GET(req: NextRequest) {
     prisma.user.count({ where }),
   ]);
 
-  const formattedUsers = users.map((user) => ({
+  const formattedUsers = users.map(({ accountsId, ...user }) => ({
     ...user,
+    accountsLinked: Boolean(accountsId),
     storageUsed: Number(user.storageUsed),
     storageLimit: Number(user.storageLimit),
   }));

@@ -11,6 +11,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "bun run test:uploads && bun test tests/accounts.test.ts",
     "test:uploads": "bun test src/lib/upload-client.test.ts && bun test src/lib/storage.test.ts && bun test tests/upload.test.ts"
   },
   "dependencies": {

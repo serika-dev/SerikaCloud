@@ -1,219 +1,108 @@
-"use client";
+import type { Metadata } from "next";
+import { AlertCircle, KeyRound } from "lucide-react";
+import { Wordmark } from "@/components/brand";
+import { accountsPublicUrl, safeReturnPath } from "@/lib/accounts";
 
-import { useState, Suspense } from "react";
-import { signIn } from "next-auth/react";
-import { useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
-import Image from "next/image";
-import { Loader2, Eye, EyeOff, CheckCircle, AlertCircle, Mail, Lock, ArrowRight } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { toast } from "sonner";
+export const metadata: Metadata = { title: "Sign in" };
 
-function LoginForm() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
+const ERRORS: Record<string, string> = {
+  cancelled: "Sign-in was cancelled.",
+  expired: "That sign-in took too long. Please try again.",
+  state: "That sign-in link didn't match this browser. Please try again.",
+  invalid: "Serika Accounts couldn't confirm that sign-in. Please try again.",
+  unverified: "Verify your email on Serika Accounts first: your existing SerikaCloud files are linked by email.",
+  banned: "This Serika account can't use SerikaCloud right now.",
+  unavailable: "Serika Accounts is unreachable right now. Please try again in a moment.",
+  config: "SerikaCloud isn't connected to Serika Accounts yet. Ask the administrator to set its service key.",
+};
 
-  const verified = searchParams.get("verified") === "true";
-  const error = searchParams.get("error");
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-
-    try {
-      const result = await signIn("credentials", {
-        email,
-        password,
-        redirect: false,
-      });
-
-      if (result?.error) {
-        if (result.error.includes("EMAIL_NOT_VERIFIED")) {
-          toast.error("Please verify your email address before logging in.");
-        } else {
-          toast.error("Invalid email or password");
-        }
-      } else {
-        router.push("/");
-        router.refresh();
-      }
-    } catch {
-      toast.error("An unexpected error occurred");
-    } finally {
-      setLoading(false);
-    }
-  };
-
+function DiscordIcon() {
   return (
-    <>
-      <div className="lg:hidden text-center mb-6">
-        <h1 className="text-2xl font-black uppercase tracking-tighter">
-          <span className="text-white">Welcome </span>
-          <span className="text-[#8b5cf6]">Back</span>
-        </h1>
-      </div>
-
-      {verified && (
-        <div className="mb-6 p-3 bg-green-500/10 border-l-4 border-green-500 text-green-400 text-sm font-bold tracking-wide flex items-center gap-2">
-          <CheckCircle className="h-4 w-4 shrink-0" />
-          Email verified successfully!
-        </div>
-      )}
-      {error === "invalid-token" && (
-        <div className="mb-6 p-3 bg-red-500/10 border-l-4 border-red-500 text-red-400 text-sm font-bold tracking-wide flex items-center gap-2">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          Invalid or expired verification link.
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="space-y-5">
-        <div className="space-y-1.5">
-          <Label className="text-[10px] uppercase font-black tracking-[0.15em] text-white/40 pl-1">
-            Email
-          </Label>
-          <div className="relative group">
-            <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/20 group-focus-within:text-[#8b5cf6] transition-colors" />
-            <Input
-              id="email"
-              type="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="pl-10 h-12 bg-[#111] border-[#222] focus-visible:border-[#8b5cf6] focus-visible:ring-1 focus-visible:ring-[#8b5cf6] placeholder:text-white/15 font-medium rounded-none transition-all"
-              required
-              autoFocus
-            />
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label className="text-[10px] uppercase font-black tracking-[0.15em] text-white/40 pl-1">
-            Password
-          </Label>
-          <div className="relative group">
-            <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/20 group-focus-within:text-[#8b5cf6] transition-colors" />
-            <Input
-              id="password"
-              type={showPassword ? "text" : "password"}
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="pl-10 pr-10 h-12 bg-[#111] border-[#222] focus-visible:border-[#8b5cf6] focus-visible:ring-1 focus-visible:ring-[#8b5cf6] placeholder:text-white/15 font-medium rounded-none transition-all"
-              required
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-white/20 hover:text-white/50 transition-colors"
-              tabIndex={-1}
-            >
-              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
-          </div>
-          <div className="pt-1 flex justify-end">
-            <Link href="/forgot-password" className="text-xs text-[#a78bfa] hover:text-[#c4b5fd] font-semibold">
-              Forgot password?
-            </Link>
-          </div>
-        </div>
-
-        <Button
-          type="submit"
-          className="w-full h-12 bg-[#8b5cf6] hover:bg-[#7c3aed] text-white font-black tracking-widest uppercase rounded-none transition-all hover:translate-y-[-2px] hover:shadow-[0_8px_20px_-8px_rgba(139,92,246,0.5)] active:translate-y-0 mt-4"
-          disabled={loading}
-        >
-          {loading ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Signing In...
-            </>
-          ) : (
-            <>
-              Sign In <ArrowRight className="ml-2 h-4 w-4" />
-            </>
-          )}
-        </Button>
-      </form>
-      <div className="mt-6 text-center text-xs font-bold tracking-wide text-white/40">
-        DON&apos;T HAVE AN ACCOUNT?{" "}
-        <Link
-          href="/register"
-          className="text-[#8b5cf6] hover:text-[#c4b5fd] transition-colors"
-        >
-          SIGN UP
-        </Link>
-      </div>
-    </>
+    <svg viewBox="0 0 24 24" aria-hidden className="size-4 fill-current">
+      <path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.4 18.4 0 0 0-5.6 0L8.6 3a19.7 19.7 0 0 0-4.9 1.5C.6 9.1-.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.7-3.6-13.7ZM8 15.3c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Z" />
+    </svg>
   );
 }
 
-export default function LoginPage() {
+function GitHubIcon() {
   return (
-    <div className="min-h-screen bg-[#050505] text-white overflow-hidden selection:bg-[#8b5cf6] selection:text-white">
-      <div className="fixed inset-0 pointer-events-none z-0">
-        <div
-          className="absolute top-0 left-0 w-[45%] h-full bg-[#8b5cf6]/[0.03] origin-top-left"
-          style={{ transform: "skewX(6deg)" }}
-        />
-        <div className="absolute top-[20%] right-[5%] w-[2px] h-[25vh] bg-[#8b5cf6]/15" />
+    <svg viewBox="0 0 24 24" aria-hidden className="size-4 fill-current">
+      <path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5Z" />
+    </svg>
+  );
+}
+
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ callbackUrl?: string; error?: string }>;
+}) {
+  const params = await searchParams;
+  const returnTo = safeReturnPath(params.callbackUrl);
+  const start = (extra = "") => `/api/auth/accounts/start?returnTo=${encodeURIComponent(returnTo)}${extra}`;
+  const error = params.error ? ERRORS[params.error] ?? ERRORS.invalid : null;
+
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-[#050505] px-6 py-10 text-white">
+      <div className="mb-8 animate-rise">
+        <Wordmark className="text-3xl sm:text-4xl" />
+      </div>
+      <h1 className="text-center text-4xl font-black uppercase tracking-tighter sm:text-5xl">
+        <span className="text-white">Sign </span>
+        <span className="text-[#8b5cf6]">in</span>
+      </h1>
+      <p className="mb-10 mt-2 text-center text-base font-medium text-white/40 sm:text-lg">
+        with your Serika account
+      </p>
+
+      <div className="w-full max-w-sm space-y-3">
+        {error && (
+          <div role="alert" className="flex items-start gap-2 rounded-md border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] leading-relaxed text-danger">
+            <AlertCircle className="mt-0.5 size-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <a
+          href={start()}
+          className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-black uppercase tracking-widest text-primary-foreground shadow transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Continue with Serika
+        </a>
+
+        <div className="grid grid-cols-3 gap-2">
+          <a
+            href={start("&passkey=1")}
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-white/10 bg-secondary text-[13px] font-semibold transition-colors hover:bg-secondary/80"
+          >
+            <KeyRound className="size-4" /> Passkey
+          </a>
+          <a
+            href={start("&via=discord")}
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-white/10 bg-secondary text-[13px] font-semibold transition-colors hover:bg-secondary/80"
+          >
+            <DiscordIcon /> Discord
+          </a>
+          <a
+            href={start("&via=github")}
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-white/10 bg-secondary text-[13px] font-semibold transition-colors hover:bg-secondary/80"
+          >
+            <GitHubIcon /> GitHub
+          </a>
+        </div>
+
+        <p className="pt-4 text-center text-[13px] leading-relaxed text-white/40">
+          One account for every Serika app. New here?{" "}
+          <a href={`${accountsPublicUrl()}/register`} className="font-semibold text-violet hover:text-white">
+            Create a Serika account
+          </a>
+          .
+        </p>
       </div>
 
-      <header className="fixed top-0 left-0 right-0 z-50 p-5 lg:p-8">
-        <Link href="/" className="group inline-block">
-          <Image
-            src="/Logo.svg"
-            alt="SerikaCloud"
-            width={160}
-            height={45}
-            className="h-9 lg:h-10 w-auto transition-all duration-300 group-hover:drop-shadow-[0_0_15px_rgba(139,92,246,0.5)]"
-            priority
-          />
-        </Link>
-      </header>
-
-      <main className="relative z-10 min-h-screen flex">
-        <div className="hidden lg:flex w-[48%] items-center justify-center p-12 relative bg-[#0a0a0a]">
-          <div className="max-w-md relative z-10">
-            <h1 className="text-5xl xl:text-6xl font-black uppercase tracking-tighter leading-[0.9] mb-6">
-              <span className="block text-white">Welcome</span>
-              <span className="block text-[#8b5cf6]">Back</span>
-            </h1>
-            <div className="w-16 h-1 bg-[#8b5cf6] mb-6" style={{ transform: "skewX(-20deg)" }} />
-            <p className="text-base text-white/40 font-medium">
-              Sign in with your account credentials.
-            </p>
-          </div>
-          <div
-            className="absolute right-0 top-0 h-full w-[80px] bg-[#050505] origin-top-right"
-            style={{ transform: "skewX(-6deg)", marginRight: "-40px" }}
-          />
-          <div
-            className="absolute right-[-2px] top-0 h-full w-[3px] bg-[#8b5cf6] origin-top-right z-10"
-            style={{ transform: "skewX(-6deg)" }}
-          />
-        </div>
-
-        <div className="flex-1 flex items-center justify-center p-6 lg:p-12">
-          <div className="w-full max-w-md">
-            <div className="relative bg-[#0a0a0a] border border-[#1a1a1a] p-6 lg:p-10 lg:[transform:skewX(-2deg)] shadow-2xl">
-              <div className="hidden lg:block absolute top-0 left-0 w-1 h-full bg-[#8b5cf6]" />
-              <div className="hidden lg:block absolute top-0 left-0 w-12 h-1 bg-[#8b5cf6]" />
-
-              <div className="lg:[transform:skewX(2deg)]">
-                <Suspense fallback={<div className="flex justify-center py-8"><Loader2 className="h-8 w-8 animate-spin text-[#8b5cf6]" /></div>}>
-                  <LoginForm />
-                </Suspense>
-              </div>
-            </div>
-          </div>
-        </div>
-      </main>
+      <p className="mt-12 text-center text-xs text-white/25">
+        Cloud · Docs · Mail · Present
+      </p>
     </div>
   );
 }
