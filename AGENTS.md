@@ -67,6 +67,7 @@ The app supports dual-mode storage controlled by `STORAGE_PROVIDER` (.env):
 - `GET /api/auth/accounts/start?returnTo=` → accounts `/api/auth/handoff/start` (PKCE verifier + state in the httpOnly `serika_cloud_handoff` cookie).
 - `GET /api/auth/accounts/callback?code&state` → `signIn("serika-accounts")` (provider in `src/lib/auth.ts`) redeems the code with `POST /internal/auth/exchange-code` and upserts the local user (`src/lib/accounts-users.ts`: by `accountsId`, else by verified email, else new).
 - The accounts token lives in the encrypted session JWT; the Node `jwt` callback re-verifies it (`/internal/verify`) every `SERIKA_ACCOUNTS_RECHECK_SECONDS` and ends the session when accounts says no. Accounts being unreachable keeps the session.
+- Admins come from serika.moe's staff directory (`src/lib/staff.ts`): role `admin` in product `SERIKA_STAFF_PRODUCT` (default `cloud`), else, until that product exists, the Serika Accounts admins; plus `ADMIN_EMAILS`. `User.isAdmin` is rewritten at sign-in and every re-check (granted and revoked); there is no manual admin toggle.
 - `session.user` has `id`, `isAdmin`, `name`, `email`, `image` (types in `src/types/next-auth.d.ts`). Admin APIs still re-check `User.isAdmin` in the database.
 - The accounts side (serika-accounts repo): product `serika-cloud` in `src/security/handoff.ts` (callbacks), `internalAccess.ts` (verify, get-user, auth/exchange-code) and `redirects.ts` (trusted hosts).
 
@@ -94,7 +95,7 @@ Follow SerikaMoe's `docs/design.md`: dark only (no theme switch), serika.moe's v
 Edit `prisma/schema.prisma`; `bun run start` applies it on deploy (`scripts/migrate.ts`: `prisma/sql/*.sql`, then `prisma db push` without `--accept-data-loss`). Anything `db push` would refuse (unique index on existing data, NOT NULL changes, renames) goes in a new numbered, idempotent `prisma/sql/NNN_name.sql`.
 
 ## 🧪 Tests
-`bun run test` (upload suites + `tests/accounts.test.ts`) and `npx tsc --noEmit` before every commit.
+`bun run test` (upload suites, `tests/accounts.test.ts`, `tests/staff.test.ts`) and `npx tsc --noEmit` before every commit.
 
 ## 🚧 Current WIP / Gotchas
 - **BigInt Serialization**: Prisma `BigInt` (size/storageUsed) must be converted to `Number` before sending in JSON responses.

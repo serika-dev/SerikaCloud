@@ -75,12 +75,15 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         }
 
         try {
-          const { token, user: account } = await exchangeHandoffCode({
+          const { token, user: exchanged } = await exchangeHandoffCode({
             code,
             state,
             verifier: handoff.verifier,
             redirectUri: handoff.redirectUri,
           });
+          // The session check also carries serika.moe staff status (isAdmin), which the
+          // exchange doesn't; ask once now so admins are admins from their first page.
+          const account = (await verifyAccountsToken(token).catch(() => null)) ?? exchanged;
           const user = await upsertAccountsUser(account);
           return {
             id: user.id,

@@ -70,8 +70,16 @@ everywhere, a ban or a suspension on accounts also ends the SerikaCloud session.
 | `SERIKA_ACCOUNTS_INTERNAL_URL` | the public URL | Server-to-server address, if different. |
 | `SERIKA_ACCOUNTS_PRODUCT` | `serika-cloud` | Hand-off product id. |
 | `SERIKA_ACCOUNTS_RECHECK_SECONDS` | `300` | How often a session is re-verified. |
-| `ADMIN_EMAILS` | | Comma-separated emails made SerikaCloud admins on sign-in (`ADMIN_USER` still counts). |
+| `SERIKA_STAFF_KEY` | | Key for serika.moe's staff directory (`/api/internal/staff/<product>`), the same kind Serika Accounts uses. |
+| `SERIKA_STAFF_PRODUCT` | `cloud` | SerikaCloud's product in the staff directory. |
+| `ADMIN_EMAILS` | | Comma-separated emails that are always admins (`ADMIN_USER` still counts). |
 | `AUTH_SECRET` | | Auth.js secret for SerikaCloud's own session cookie. |
+
+**Admins** are managed on serika.moe (Admin → Staff): role `admin` in SerikaCloud's product
+there. Until the directory has that product, SerikaCloud's admins are the Serika Accounts admins
+from the same directory. It is checked at sign-in and with every session re-check, so taking
+someone off the staff page removes their admin here too. Admins are ordinary users as well
+(their own files, mail, docs) with the Admin section on top.
 
 Accounts registers the four callbacks (`https://{cloud,write,mail,present}.serika.dev/api/auth/accounts/callback`)
 for product `serika-cloud`. Outside production, `http://localhost:*` callbacks work too.

@@ -1,6 +1,7 @@
 import { Prisma, type User } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { AccountsError, bootstrapAdminEmails, displayNameOf, type AccountsUser } from "@/lib/accounts";
+import { AccountsError, displayNameOf, type AccountsUser } from "@/lib/accounts";
+import { resolveIsAdmin } from "@/lib/staff";
 
 /**
  * The SerikaCloud user for a Serika account: the one already linked to it, or
@@ -8,7 +9,8 @@ import { AccountsError, bootstrapAdminEmails, displayNameOf, type AccountsUser }
  * linked, or a new one. Name, avatar and email follow the Serika account.
  */
 export async function upsertAccountsUser(account: AccountsUser): Promise<User> {
-  const wantsAdmin = bootstrapAdminEmails().has(account.email);
+  // Admin comes from serika.moe's staff directory (src/lib/staff.ts), both ways.
+  const isAdmin = await resolveIsAdmin(account);
 
   let user = await prisma.user.findUnique({ where: { accountsId: account.id } });
 
@@ -32,7 +34,7 @@ export async function upsertAccountsUser(account: AccountsUser): Promise<User> {
             accountsId: account.id,
             avatarUrl: account.avatar ?? null,
             emailVerified: account.isVerified === true,
-            isAdmin: wantsAdmin,
+            isAdmin,
           },
         });
       } catch (error) {
@@ -47,17 +49,21 @@ export async function upsertAccountsUser(account: AccountsUser): Promise<User> {
     }
   }
 
-  return syncProfile(user, account, wantsAdmin);
+  return syncProfile(user, account, isAdmin);
 }
 
-/** Copies name, avatar, email and verification from the Serika account when they changed. */
-export async function syncProfile(user: User, account: AccountsUser, wantsAdmin = bootstrapAdminEmails().has(account.email)): Promise<User> {
+/**
+ * Copies name, avatar, email, verification and admin access (serika.moe staff) from the
+ * Serika account when they changed. Admin is granted and taken away here.
+ */
+export async function syncProfile(user: User, account: AccountsUser, isAdmin?: boolean): Promise<User> {
+  const admin = isAdmin ?? (await resolveIsAdmin(account));
   const data: Prisma.UserUpdateInput = {};
   const name = displayNameOf(account);
   if (name && name !== user.name) data.name = name;
   if ((account.avatar ?? null) !== user.avatarUrl) data.avatarUrl = account.avatar ?? null;
   if (account.isVerified && !user.emailVerified) data.emailVerified = true;
-  if (wantsAdmin && !user.isAdmin) data.isAdmin = true;
+  if (admin !== user.isAdmin) data.isAdmin = admin;
   if (account.email !== user.email) {
     const taken = await prisma.user.findUnique({ where: { email: account.email }, select: { id: true } });
     if (!taken) data.email = account.email;

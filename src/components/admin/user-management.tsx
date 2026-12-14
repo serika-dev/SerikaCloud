@@ -4,11 +4,7 @@ import { Fragment, useState, useEffect, useCallback } from "react";
 import { formatDistanceToNow } from "date-fns";
 import {
   Search,
-  CheckCircle,
-  XCircle,
-  Mail,
   RefreshCw,
-  Shield,
   User,
   HardDrive,
   FileText,
@@ -20,19 +16,14 @@ import {
   ChevronDown,
   ChevronUp,
   Trash2,
-  Key,
   Crown,
   Building2,
   FolderOpen,
   FileCode,
-  Clock,
-  Edit3,
-  Database,
   Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import {
   DropdownMenu,
@@ -128,30 +119,6 @@ export function UserManagement() {
       }
       return next;
     });
-  };
-
-  const handleToggleAdmin = async (user: UserWithStats) => {
-    setActionLoading(user.id);
-    try {
-      const res = await fetch(`/api/admin/users/${user.id}/admin`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isAdmin: !user.isAdmin }),
-      });
-
-      if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.error || "Failed to update admin status");
-      }
-
-      const data = await res.json();
-      toast.success(data.message);
-      fetchUsers();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update admin status");
-    } finally {
-      setActionLoading(null);
-    }
   };
 
   const handleDeleteUser = async () => {
@@ -448,40 +415,17 @@ export function UserManagement() {
                                 Admin Actions
                               </h4>
                               <div className="flex flex-wrap gap-2">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className={`h-8 gap-1 text-xs ${
-                                    user.isAdmin
-                                      ? "text-warn border-amber-500/20 hover:bg-amber-500/10"
-                                      : "text-violet border-primary/20 hover:bg-primary/10"
-                                  }`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleToggleAdmin(user);
-                                  }}
-                                  disabled={actionLoading === user.id}
-                                >
-                                  {actionLoading === user.id ? (
-                                    <RefreshCw className="h-3 w-3 animate-spin" />
-                                  ) : user.isAdmin ? (
-                                    <><Shield className="h-3 w-3" /> Remove Admin</>
-                                  ) : (
-                                    <><Crown className="h-3 w-3" /> Make Admin</>
-                                  )}
-                                </Button>
-
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-8 gap-1 text-xs text-violet border-primary/20 hover:bg-primary/10"
-                                  onClick={(e) => e.stopPropagation()}
-                                  disabled={actionLoading === user.id}
-                                >
-                                  <Key className="h-3 w-3" />
-                                  Reset Password
-                                </Button>
-
+                                <p className="w-full text-xs leading-relaxed text-muted-foreground">
+                                  {user.isAdmin ? "Admin" : "Not an admin"} · admin access comes from{" "}
+                                  <a href="https://serika.moe/admin/staff" target="_blank" rel="noreferrer" className="text-violet hover:underline">
+                                    serika.moe → Admin → Staff
+                                  </a>
+                                  . Passwords and sign-in are on{" "}
+                                  <a href="https://accounts.serika.dev" target="_blank" rel="noreferrer" className="text-violet hover:underline">
+                                    Serika Accounts
+                                  </a>
+                                  .
+                                </p>
                                 <Button
                                   size="sm"
                                   variant="outline"
