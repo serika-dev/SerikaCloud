@@ -62,12 +62,15 @@ export function EmptyState({
   title,
   hint,
   action,
+  children,
   className,
 }: {
   icon?: ReactNode;
   title: string;
   hint?: ReactNode;
   action?: ReactNode;
+  /** Anything under the action, such as a row of starting points. */
+  children?: ReactNode;
   className?: string;
 }) {
   return (
@@ -77,11 +80,60 @@ export function EmptyState({
         className,
       )}
     >
-      {icon && <div className="mb-4 text-muted-foreground [&_svg]:size-8">{icon}</div>}
-      <p className="text-base font-semibold">{title}</p>
-      {hint && <p className="mt-1 max-w-[52ch] text-sm text-muted-foreground">{hint}</p>}
-      {action && <div className="mt-5">{action}</div>}
+      {icon && (
+        <div className="mb-5 grid size-14 place-items-center rounded-full border border-white/[0.08] bg-white/[0.03] text-violet [&_svg]:size-6">
+          {icon}
+        </div>
+      )}
+      <p className="text-lg font-bold tracking-tight">{title}</p>
+      {hint && <p className="mt-1.5 max-w-[52ch] text-sm text-muted-foreground">{hint}</p>}
+      {action && <div className="mt-6 flex flex-wrap items-center justify-center gap-2">{action}</div>}
+      {children && <div className="mt-8 w-full">{children}</div>}
     </div>
+  );
+}
+
+/** A keyboard key, for shortcut hints in menus, tooltips and help. */
+export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <kbd
+      className={cn(
+        "inline-flex h-5 min-w-5 items-center justify-center rounded border border-white/10 bg-white/[0.04] px-1 font-sans text-[11px] font-medium leading-none text-muted-foreground",
+        className,
+      )}
+    >
+      {children}
+    </kbd>
+  );
+}
+
+export type SaveState = "saved" | "saving" | "unsaved" | "error";
+
+const SAVE_DOT: Record<SaveState, string> = {
+  saved: "bg-ok",
+  saving: "bg-warn",
+  unsaved: "bg-faint",
+  error: "bg-danger",
+};
+
+const SAVE_WORD: Record<SaveState, string> = {
+  saved: "Saved",
+  saving: "Saving",
+  unsaved: "Edited",
+  error: "Not saved",
+};
+
+/** Where an editor's changes are: a coloured dot and a word (no badges). */
+export function SaveStatus({ state, className }: { state: SaveState; className?: string }) {
+  return (
+    <span
+      role="status"
+      aria-live="polite"
+      className={cn("inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums", className)}
+    >
+      <span className={cn("size-1.5 rounded-full transition-colors", SAVE_DOT[state])} />
+      {SAVE_WORD[state]}
+    </span>
   );
 }
 

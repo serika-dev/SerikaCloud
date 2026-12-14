@@ -12,7 +12,7 @@
     "start": "bun scripts/migrate.ts && next start",
     "db:migrate": "bun scripts/migrate.ts",
     "lint": "eslint",
-    "test": "bun run test:uploads && bun test tests/accounts.test.ts && bun test tests/staff.test.ts",
+    "test": "bun run test:uploads && bun test tests/accounts.test.ts && bun test tests/staff.test.ts && bun test tests/doc-preview.test.ts",
     "test:uploads": "bun test src/lib/upload-client.test.ts && bun test src/lib/storage.test.ts && bun test tests/upload.test.ts"
   },
   "dependencies": {
@@ -55,6 +55,7 @@
     "create-torrent": "^6.0.19",
     "date-fns": "^4.1.0",
     "docx": "^9.6.1",
+    "lowlight": "^3.3.0",
     "lucide-react": "^0.577.0",
     "mailparser": "^3.9.5",
     "mammoth": "^1.12.0",

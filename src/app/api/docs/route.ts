@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { docPreview } from "@/lib/doc-preview";
 
 // Ensure /serika/documents folder path exists for a user, return the documents folder ID
 async function ensureDocumentsFolder(userId: string): Promise<string> {
@@ -78,10 +79,17 @@ export async function GET() {
       createdAt: true,
       updatedAt: true,
       shareId: true,
+      content: true,
     },
   });
 
-  return NextResponse.json(documents);
+  // The list shows a short look at each document, not the whole thing
+  return NextResponse.json(
+    documents.map(({ content, ...doc }) => {
+      const { blocks, words } = docPreview(content, 6);
+      return { ...doc, preview: blocks, words };
+    })
+  );
 }
 
 export async function POST(req: NextRequest) {

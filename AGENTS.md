@@ -36,9 +36,10 @@ For local dev, use `?app=write` / `?app=mail` / `?app=present` query params, or 
 - `src/app/api/org/`: Organization management (CRUD, members, invites, domains, groups, group-mail, tickets).
 - `src/app/api/present/`: SerikaPresent endpoints (CRUD, slides).
 - `src/components/files/`: Cloud file browsing and previews.
-- `src/components/docs/`: TipTap document editor + toolbar.
+- `src/components/docs/`: TipTap document editor: toolbar, selection bubble, "/" block menu (`block-commands.ts`), link editor, outline, templates. Writing-surface styles are the `.tiptap` rules in `globals.css` (shared with the read-only viewer).
+- `src/components/shared/item-library.tsx`: the Docs/Present home page (templates, grid/list, sort, rename, copy, delete).
 - `src/components/mail/`: Email client UI + compose dialog + org admin + tickets + IMAP settings.
-- `src/components/present/`: Slide editor, canvas, present mode.
+- `src/components/present/`: Slide editor, canvas, sorter, inspector, present mode. `slide-view.tsx` is the one slide renderer (thumbnails, present mode, share page, canvas); sizes are points on a 960×540 slide scaled with `cqw`. Themes and layouts in `themes.ts` (solid colours only); element fields in `types.ts`.
 
 ## 🛠️ Storage Abstraction
 The app supports dual-mode storage controlled by `STORAGE_PROVIDER` (.env):

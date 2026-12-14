@@ -3,24 +3,9 @@
 import { useEffect, useState, use } from "react";
 import { useRouter } from "next/navigation";
 import { SessionProvider } from "next-auth/react";
+import { toast } from "sonner";
 import { PresentationEditor } from "@/components/present/presentation-editor";
-
-interface SlideData {
-  id: string;
-  order: number;
-  content: any;
-  notes: string | null;
-  layout: string;
-  background: string;
-}
-
-interface PresentationData {
-  id: string;
-  title: string;
-  theme: string;
-  shareId?: string | null;
-  slides: SlideData[];
-}
+import type { PresentationData } from "@/components/present/types";
 
 function EditorPage({ id }: { id: string }) {
   const router = useRouter();
@@ -34,33 +19,38 @@ function EditorPage({ id }: { id: string }) {
         return r.json();
       })
       .then(setPresentation)
-      .catch(() => router.push("/present"))
+      .catch(() => {
+        toast.error("That presentation isn't available");
+        router.push("/present");
+      })
       .finally(() => setLoading(false));
   }, [id, router]);
 
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      <div className="flex flex-1 flex-col">
+        <div className="h-14 border-b border-white/[0.06]" />
+        <div className="h-11 border-b border-white/[0.06]" />
+        <div className="flex flex-1">
+          <div className="hidden w-60 space-y-3 border-e border-white/[0.06] p-3 md:block">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="aspect-video rounded-md bg-white/[0.03]" />
+            ))}
+          </div>
+          <div className="grid flex-1 place-items-center bg-[#070708] p-8">
+            <div className="aspect-video w-full max-w-4xl rounded bg-white/[0.03]" />
+          </div>
+        </div>
       </div>
     );
   }
 
   if (!presentation) return null;
 
-  return (
-    <PresentationEditor
-      presentation={presentation}
-      onUpdate={setPresentation}
-    />
-  );
+  return <PresentationEditor presentation={presentation} onUpdate={setPresentation} />;
 }
 
-export default function PresentEditorPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default function PresentEditorPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   return (
     <SessionProvider>

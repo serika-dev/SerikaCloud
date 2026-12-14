@@ -17,6 +17,10 @@ import Color from "@tiptap/extension-color";
 import FontFamily from "@tiptap/extension-font-family";
 import Subscript from "@tiptap/extension-subscript";
 import Superscript from "@tiptap/extension-superscript";
+import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
+import { common, createLowlight } from "lowlight";
+
+const lowlight = createLowlight(common);
 
 /** fontSize on TextStyle (the toolbar's size picker). */
 export const FontSize = TextStyle.extend({
@@ -39,15 +43,19 @@ export const FontSize = TextStyle.extend({
 /** Everything a SerikaDocs document can contain, for the editor and the read-only viewer. */
 export function documentExtensions({ placeholder }: { placeholder?: string } = {}): Extensions {
   return [
-    StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
+    StarterKit.configure({ heading: { levels: [1, 2, 3] }, codeBlock: false, link: false, underline: false }),
+    CodeBlockLowlight.configure({ lowlight, defaultLanguage: null, HTMLAttributes: { spellcheck: "false" } }),
     ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
     TextAlign.configure({ types: ["heading", "paragraph"] }),
     Underline,
     Link.configure({
       openOnClick: !placeholder,
-      HTMLAttributes: { class: "text-violet underline cursor-pointer", rel: "noopener noreferrer nofollow", target: "_blank" },
+      autolink: true,
+      linkOnPaste: true,
+      defaultProtocol: "https",
+      HTMLAttributes: { rel: "noopener noreferrer nofollow", target: "_blank" },
     }),
-    Image.configure({ HTMLAttributes: { class: "max-w-full rounded-lg mx-auto" } }),
+    Image.configure({ HTMLAttributes: { class: "max-w-full rounded-lg mx-auto" }, allowBase64: false }),
     Highlight.configure({ multicolor: true }),
     TaskList,
     TaskItem.configure({ nested: true }),

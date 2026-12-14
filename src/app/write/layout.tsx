@@ -19,7 +19,7 @@ export default async function DocsLayout({
 
   return (
     <SessionProvider>
-      <div className="flex h-dvh overflow-hidden bg-background text-foreground">{children}</div>
+      <div className="flex h-dvh overflow-hidden bg-background text-foreground print:block print:h-auto print:overflow-visible">{children}</div>
     </SessionProvider>
   );
 }

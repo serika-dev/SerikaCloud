@@ -1,338 +1,120 @@
 "use client";
 
-import { useState, useCallback, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft,
-  Plus,
-  Play,
-  Trash2,
-  ChevronUp,
   ChevronDown,
-  Type,
-  Image as ImageIcon,
-  Square,
   Circle,
-  Bold,
-  AlignLeft,
-  AlignCenter,
-  AlignRight,
-  Copy,
   Download,
+  FileDown,
+  ImagePlus,
+  Keyboard,
+  LayoutTemplate,
+  Minus,
+  MoreHorizontal,
+  NotebookText,
+  Palette,
+  PanelRight,
+  Play,
+  Plus,
+  Redo2,
+  Square,
+  Type,
+  Undo2,
   Upload,
-  Share2,
-  Link,
-  Link2Off,
-  Loader2,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
-import { AppSwitcher } from "@/components/shared/app-switcher";
-import { SlideCanvas } from "./slide-canvas";
-import type { SlideElement, SlideData } from "./slide-canvas";
-import { PresentMode } from "./present-mode";
 import { toast } from "sonner";
-
-interface PresentationData {
-  id: string;
-  title: string;
-  theme: string;
-  shareId?: string | null;
-  slides: SlideData[];
-}
+import { SaveStatus, type SaveState } from "@/components/brand";
+import { SuiteTopBar } from "@/components/layout/suite-top-bar";
+import { SharePopover } from "@/components/shared/share-popover";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { pickImage, uploadImage } from "@/lib/upload-image";
+import { Hint, Shortcut, ToolDivider, toolClass } from "@/components/docs/tool-button";
+import { SlideCanvas } from "./slide-canvas";
+import { PresentMode } from "./present-mode";
+import { Inspector, ThemeSwatch, type AlignAction, type ArrangeAction } from "./inspector";
+import { LayoutPicker, SlideSorter } from "./slide-sorter";
+import { THEMES, applyThemeToSlide, buildLayout, newId, themeById, type SlideTheme } from "./themes";
+import type { PresentationData, SlideData, SlideElement } from "./types";
 
 interface PresentationEditorProps {
   presentation: PresentationData;
   onUpdate: (p: PresentationData) => void;
 }
 
-const BG_COLORS = [
-  "#000000", "#111827", "#1e1b4b", "#0c0a09", "#0f172a",
-  "#ffffff", "#f8fafc", "#fef3c7", "#dbeafe", "#dcfce7",
-  "#7c3aed", "#2563eb", "#059669", "#ea580c", "#dc2626",
-];
+/** What undo/redo restores: each slide's look (not which slides exist). */
+type Snapshot = { id: string; content: SlideData["content"]; background: string }[];
 
-const ELEMENT_COLORS = [
-  "#ffffff", "#000000", "#ef4444", "#f97316", "#eab308",
-  "#22c55e", "#3b82f6", "#8b5cf6", "#ec4899", "#6b7280",
-];
+const HISTORY_LIMIT = 100;
 
-const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72, 96];
-
-const FONT_FAMILIES = [
-  { label: "Default", value: "inherit" },
-  { label: "Arial", value: "Arial, sans-serif" },
-  { label: "Times New Roman", value: "Times New Roman, serif" },
-  { label: "Georgia", value: "Georgia, serif" },
-  { label: "Courier New", value: "Courier New, monospace" },
-  { label: "Impact", value: "Impact, sans-serif" },
-  { label: "Trebuchet MS", value: "Trebuchet MS, sans-serif" },
-];
-
-// ─── Element Properties Panel ────────────────────────────────────────────────
-function PropertiesPanel({
-  element,
-  onUpdate,
-  onDelete,
-  onDuplicate,
-}: {
-  element: SlideElement;
-  onUpdate: (updates: Partial<SlideElement>) => void;
-  onDelete: () => void;
-  onDuplicate: () => void;
-}) {
-  return (
-    <div className="w-56 shrink-0 border-l border-border bg-card overflow-auto">
-      <div className="px-3 py-2 border-b border-border">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-          {element.type === "text" ? "Text" : element.type === "image" ? "Image" : "Shape"} Properties
-        </h3>
-      </div>
-
-      <div className="p-3 space-y-4">
-        {/* Text properties */}
-        {element.type === "text" && (
-          <>
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-medium text-muted-foreground uppercase">Font</label>
-              <select
-                value={element.fontFamily || "inherit"}
-                onChange={(e) => onUpdate({ fontFamily: e.target.value })}
-                className="w-full h-7 rounded-md border border-zinc-800 bg-zinc-900 text-xs px-2"
-              >
-                {FONT_FAMILIES.map((f) => (
-                  <option key={f.value} value={f.value}>{f.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex gap-2">
-              <div className="flex-1 space-y-1.5">
-                <label className="text-[10px] font-medium text-muted-foreground uppercase">Size</label>
-                <select
-                  value={element.fontSize || 24}
-                  onChange={(e) => onUpdate({ fontSize: Number(e.target.value) })}
-                  className="w-full h-7 rounded-md border border-zinc-800 bg-zinc-900 text-xs px-2"
-                >
-                  {FONT_SIZES.map((s) => (
-                    <option key={s} value={s}>{s}px</option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex items-end gap-0.5">
-                <button
-                  onClick={() => onUpdate({ fontWeight: element.fontWeight === "bold" ? "normal" : "bold" })}
-                  className={`h-7 w-7 rounded-md flex items-center justify-center text-xs ${
-                    element.fontWeight === "bold"
-                      ? "bg-primary/20 text-violet"
-                      : "hover:bg-zinc-800"
-                  }`}
-                >
-                  <Bold className="h-3 w-3" />
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-medium text-muted-foreground uppercase">Align</label>
-              <div className="flex gap-0.5">
-                {(["left", "center", "right"] as const).map((align) => {
-                  const Icon = align === "left" ? AlignLeft : align === "center" ? AlignCenter : AlignRight;
-                  return (
-                    <button
-                      key={align}
-                      onClick={() => onUpdate({ textAlign: align })}
-                      className={`h-7 w-7 rounded-md flex items-center justify-center ${
-                        element.textAlign === align
-                          ? "bg-primary/20 text-violet"
-                          : "hover:bg-zinc-800"
-                      }`}
-                    >
-                      <Icon className="h-3 w-3" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-medium text-muted-foreground uppercase">Text Color</label>
-              <div className="grid grid-cols-5 gap-1">
-                {ELEMENT_COLORS.map((color) => (
-                  <button
-                    key={color}
-                    onClick={() => onUpdate({ color })}
-                    className={`h-6 w-6 rounded border ${
-                      element.color === color ? "border-primary ring-1 ring-primary" : "border-zinc-700"
-                    }`}
-                    style={{ backgroundColor: color }}
-                  />
-                ))}
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* Shape properties */}
-        {element.type === "shape" && (
-          <>
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-medium text-muted-foreground uppercase">Fill Color</label>
-              <div className="grid grid-cols-5 gap-1">
-                {ELEMENT_COLORS.map((color) => (
-                  <button
-                    key={color}
-                    onClick={() => onUpdate({ backgroundColor: color })}
-                    className={`h-6 w-6 rounded border ${
-                      element.backgroundColor === color ? "border-primary ring-1 ring-primary" : "border-zinc-700"
-                    }`}
-                    style={{ backgroundColor: color }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-medium text-muted-foreground uppercase">Corner Radius</label>
-              <input
-                type="range"
-                min="0"
-                max="50"
-                value={element.borderRadius || 0}
-                onChange={(e) => onUpdate({ borderRadius: Number(e.target.value) })}
-                className="w-full h-1.5 accent-primary"
-              />
-              <span className="text-[10px] text-muted-foreground">{element.borderRadius || 0}px</span>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-medium text-muted-foreground uppercase">Border Width</label>
-              <input
-                type="range"
-                min="0"
-                max="10"
-                value={element.borderWidth || 0}
-                onChange={(e) => onUpdate({ borderWidth: Number(e.target.value) })}
-                className="w-full h-1.5 accent-primary"
-              />
-              <span className="text-[10px] text-muted-foreground">{element.borderWidth || 0}px</span>
-            </div>
-          </>
-        )}
-
-        {/* Image properties */}
-        {element.type === "image" && (
-          <div className="space-y-2">
-            <label className="text-[10px] font-medium text-muted-foreground uppercase">Image</label>
-            {element.src && (
-              <div className="rounded overflow-hidden border border-zinc-800">
-                <img src={element.src} alt="" className="w-full h-auto object-cover" />
-              </div>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full text-xs h-7 gap-1"
-              onClick={() => {
-                const input = document.createElement("input");
-                input.type = "file";
-                input.accept = "image/*";
-                input.onchange = async (ev) => {
-                  const file = (ev.target as HTMLInputElement).files?.[0];
-                  if (!file) return;
-                  const form = new FormData();
-                  form.append("file", file);
-                  try {
-                    const res = await fetch("/api/present/upload-image", { method: "POST", body: form });
-                    const data = await res.json().catch(() => ({}));
-                    if (!res.ok) throw new Error(data.error || "Upload failed");
-                    onUpdate({ src: data.url });
-                  } catch (err) {
-                    toast.error(err instanceof Error ? err.message : "Upload failed");
-                  }
-                };
-                input.click();
-              }}
-            >
-              <Upload className="h-3 w-3" />
-              {element.src ? "Replace Image" : "Upload Image"}
-            </Button>
-          </div>
-        )}
-
-        <Separator />
-
-        {/* Opacity */}
-        <div className="space-y-1.5">
-          <label className="text-[10px] font-medium text-muted-foreground uppercase">Opacity</label>
-          <input
-            type="range"
-            min="0"
-            max="100"
-            value={(element.opacity ?? 1) * 100}
-            onChange={(e) => onUpdate({ opacity: Number(e.target.value) / 100 })}
-            className="w-full h-1.5 accent-primary"
-          />
-          <span className="text-[10px] text-muted-foreground">{Math.round((element.opacity ?? 1) * 100)}%</span>
-        </div>
-
-        <Separator />
-
-        {/* Actions */}
-        <div className="flex gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onDuplicate}
-            className="flex-1 gap-1 text-xs h-7"
-          >
-            <Copy className="h-3 w-3" />
-            Duplicate
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onDelete}
-            className="flex-1 gap-1 text-xs h-7 text-danger hover:text-danger"
-          >
-            <Trash2 className="h-3 w-3" />
-            Delete
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
+function isTyping(target: EventTarget | null) {
+  const t = target as HTMLElement | null;
+  return !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 }
 
-// ─── Main Editor ─────────────────────────────────────────────────────────────
 export function PresentationEditor({ presentation, onUpdate }: PresentationEditorProps) {
-  const router = useRouter();
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [title, setTitle] = useState(presentation.title);
-  const [presenting, setPresenting] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [presenting, setPresenting] = useState<number | null>(null);
+  const [savingCount, setSavingCount] = useState(0);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
-  const [showShareMenu, setShowShareMenu] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [shareId, setShareId] = useState<string | null>(presentation.shareId || null);
-  const [sharingLoading, setShareLoading] = useState(false);
+  const [themeId, setThemeId] = useState(presentation.theme);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [notesOpen, setNotesOpen] = useState(true);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
   const importRef = useRef<HTMLInputElement>(null);
 
   const slides = presentation.slides;
   const activeSlide = slides[activeSlideIndex];
-  const selectedElement = activeSlide?.content?.elements?.find(
-    (el) => el.id === selectedElementId
-  ) || null;
+  const theme = themeById(themeId);
+  const selectedElement = activeSlide?.content?.elements?.find((el) => el.id === selectedElementId) || null;
 
   // Latest presentation state, so async handlers (uploads, slow requests) never
   // apply their change on top of a stale snapshot and drop newer edits.
   const presentationRef = useRef(presentation);
   presentationRef.current = presentation;
+  const activeRef = useRef(activeSlideIndex);
+  activeRef.current = activeSlideIndex;
 
-  const commit = (next: PresentationData) => {
-    presentationRef.current = next;
-    onUpdate(next);
-  };
+  const commit = useCallback(
+    (next: PresentationData) => {
+      presentationRef.current = next;
+      onUpdate(next);
+    },
+    [onUpdate],
+  );
+
+  // Keep the active index valid when slides come and go
+  useEffect(() => {
+    if (activeSlideIndex > slides.length - 1) setActiveSlideIndex(Math.max(0, slides.length - 1));
+  }, [slides.length, activeSlideIndex]);
+
+  useEffect(() => {
+    document.title = `${title.trim() || "Untitled Presentation"} | Present`;
+  }, [title]);
+
+  // Narrow windows start with the inspector folded away
+  useEffect(() => {
+    if (window.innerWidth < 1280) setInspectorOpen(false);
+  }, []);
+
+  // ─── Saving ──────────────────────────────────────────────────────────
+  const busy = useCallback((delta: number) => setSavingCount((n) => Math.max(0, n + delta)), []);
 
   // Title: one request in flight at a time, always sending the newest value
   const pendingTitle = useRef<string | null>(null);
@@ -342,6 +124,7 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
     pendingTitle.current = newTitle;
     if (titleSaving.current) return;
     titleSaving.current = true;
+    busy(1);
     try {
       while (pendingTitle.current !== null) {
         const value = pendingTitle.current;
@@ -353,190 +136,303 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
         });
         if (!res.ok) throw new Error();
       }
+      setSaveFailed(false);
     } catch {
+      setSaveFailed(true);
       toast.error("Failed to save title");
     } finally {
       titleSaving.current = false;
+      busy(-1);
     }
   };
 
   // Slides: per-slide save queue. Only one PATCH per slide is in flight and the
-  // newest state is sent next, so out-of-order responses can't overwrite newer
-  // content (e.g. while dragging, which updates on every mouse move).
+  // newest state is sent next, so out-of-order responses can't overwrite newer content.
   const pendingSlides = useRef(new Map<string, SlideData>());
   const runningSlides = useRef(new Set<string>());
-  const saveSlide = useCallback((slide: SlideData) => {
-    pendingSlides.current.set(slide.id, slide);
-    if (runningSlides.current.has(slide.id)) return;
-    runningSlides.current.add(slide.id);
-    setSaving(true);
-    (async () => {
-      try {
-        let next: SlideData | undefined;
-        while ((next = pendingSlides.current.get(slide.id))) {
-          pendingSlides.current.delete(slide.id);
-          const res = await fetch(`/api/present/${presentation.id}/slides`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              slideId: next.id,
-              content: next.content,
-              background: next.background,
-              notes: next.notes,
-              layout: next.layout,
-            }),
-          });
-          if (res.status === 404) break; // slide was deleted meanwhile
-          if (!res.ok) throw new Error();
+  const saveSlide = useCallback(
+    (slide: SlideData) => {
+      pendingSlides.current.set(slide.id, slide);
+      if (runningSlides.current.has(slide.id)) return;
+      runningSlides.current.add(slide.id);
+      busy(1);
+      (async () => {
+        try {
+          let next: SlideData | undefined;
+          while ((next = pendingSlides.current.get(slide.id))) {
+            pendingSlides.current.delete(slide.id);
+            const res = await fetch(`/api/present/${presentation.id}/slides`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                slideId: next.id,
+                content: next.content,
+                background: next.background,
+                notes: next.notes,
+                layout: next.layout,
+              }),
+            });
+            if (res.status === 404) break; // slide was deleted meanwhile
+            if (!res.ok) throw new Error();
+          }
+          setSaveFailed(false);
+        } catch {
+          setSaveFailed(true);
+          toast.error("Failed to save slide");
+        } finally {
+          runningSlides.current.delete(slide.id);
+          busy(-1);
         }
-      } catch {
-        toast.error("Failed to save slide");
-      } finally {
-        runningSlides.current.delete(slide.id);
-        if (runningSlides.current.size === 0) setSaving(false);
-      }
-    })();
-  }, [presentation.id]);
+      })();
+    },
+    [presentation.id, busy],
+  );
 
+  // Don't leave while saves are pending
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (runningSlides.current.size || pendingSlides.current.size || titleSaving.current) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, []);
+
+  // ─── History ─────────────────────────────────────────────────────────
+  const undoStack = useRef<Snapshot[]>([]);
+  const redoStack = useRef<Snapshot[]>([]);
+  const lastPush = useRef<{ key: string; at: number } | null>(null);
+  const gestureBase = useRef<Snapshot | null>(null);
+
+  const snapshot = (): Snapshot => presentationRef.current.slides.map((s) => ({ id: s.id, content: s.content, background: s.background }));
+  const syncHistoryLen = () => setHistoryLen({ undo: undoStack.current.length, redo: redoStack.current.length });
+
+  /** Remember the state before a change. Changes with the same key in quick succession are one step. */
+  const pushHistory = (snap: Snapshot = snapshot(), key?: string) => {
+    const now = Date.now();
+    if (key && lastPush.current?.key === key && now - lastPush.current.at < 800) {
+      lastPush.current.at = now;
+      return;
+    }
+    lastPush.current = key ? { key, at: now } : null;
+    undoStack.current.push(snap);
+    if (undoStack.current.length > HISTORY_LIMIT) undoStack.current.shift();
+    redoStack.current = [];
+    syncHistoryLen();
+  };
+
+  const restore = (snap: Snapshot) => {
+    const current = presentationRef.current;
+    const byId = new Map(snap.map((s) => [s.id, s]));
+    const changed: SlideData[] = [];
+    const nextSlides = current.slides.map((s) => {
+      const old = byId.get(s.id);
+      if (!old || (old.content === s.content && old.background === s.background)) return s;
+      const updated = { ...s, content: old.content, background: old.background };
+      changed.push(updated);
+      return updated;
+    });
+    commit({ ...current, slides: nextSlides });
+    changed.forEach(saveSlide);
+    // Show the slide that changed
+    if (changed.length === 1) {
+      const i = nextSlides.findIndex((s) => s.id === changed[0].id);
+      if (i >= 0) setActiveSlideIndex(i);
+    }
+    setEditingId(null);
+  };
+
+  const undo = () => {
+    const snap = undoStack.current.pop();
+    if (!snap) return;
+    redoStack.current.push(snapshot());
+    lastPush.current = null;
+    restore(snap);
+    syncHistoryLen();
+  };
+  const redo = () => {
+    const snap = redoStack.current.pop();
+    if (!snap) return;
+    undoStack.current.push(snapshot());
+    lastPush.current = null;
+    restore(snap);
+    syncHistoryLen();
+  };
+
+  // ─── Slide changes ───────────────────────────────────────────────────
   // Apply a change to one slide (by id) on top of the latest state and save it
   const updateSlide = (slideId: string, change: (s: SlideData) => SlideData, persist = true) => {
     const current = presentationRef.current;
     const target = current.slides.find((s) => s.id === slideId);
     if (!target) return;
     const updatedSlide = change(target);
-    commit({
-      ...current,
-      slides: current.slides.map((s) => (s.id === slideId ? updatedSlide : s)),
-    });
+    commit({ ...current, slides: current.slides.map((s) => (s.id === slideId ? updatedSlide : s)) });
     if (persist) saveSlide(updatedSlide);
   };
 
-  const addSlide = async () => {
-    const res = await fetch(`/api/present/${presentation.id}/slides`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    if (res.ok) {
-      const newSlide = await res.json();
-      const current = presentationRef.current;
-      const updated = {
-        ...current,
-        slides: [...current.slides, newSlide],
-      };
-      commit(updated);
-      setActiveSlideIndex(updated.slides.length - 1);
-      setSelectedElementId(null);
-    } else {
-      toast.error("Failed to add slide");
+  /** Canvas changes: live while dragging (done=false), one history step and a save when done. */
+  const onCanvasChange = (elements: SlideElement[], done: boolean) => {
+    const slide = presentationRef.current.slides[activeRef.current];
+    if (!slide) return;
+    if (!gestureBase.current) gestureBase.current = snapshot();
+    updateSlide(slide.id, (s) => ({ ...s, content: { ...s.content, elements } }), done);
+    if (done) {
+      pushHistory(gestureBase.current);
+      gestureBase.current = null;
     }
   };
 
-  const deleteSlide = async (slideId: string) => {
-    if (presentationRef.current.slides.length <= 1) return;
-    const res = await fetch(`/api/present/${presentation.id}/slides?slideId=${encodeURIComponent(slideId)}`, {
-      method: "DELETE",
-    });
-    if (!res.ok && res.status !== 404) {
-      toast.error("Failed to delete slide");
-      return;
+  const setElements = (fn: (els: SlideElement[]) => SlideElement[], key?: string) => {
+    const slide = presentationRef.current.slides[activeRef.current];
+    if (!slide) return;
+    pushHistory(snapshot(), key);
+    updateSlide(slide.id, (s) => ({ ...s, content: { ...s.content, elements: fn(s.content?.elements ?? []) } }));
+  };
+
+  const updateSelected = (patch: Partial<SlideElement>, key?: string) => {
+    const id = selectedElementId;
+    if (!id) return;
+    setElements((els) => els.map((el) => (el.id === id ? { ...el, ...patch } : el)), key ? `${id}:${key}` : undefined);
+  };
+
+  const addElement = (kind: "text" | "title" | "rect" | "rounded" | "circle" | "line" | "image", src?: string) => {
+    const base = { id: newId(), content: "", opacity: 1 };
+    const t = theme;
+    const font = t.font || "inherit";
+    const el: SlideElement =
+      kind === "text" || kind === "title"
+        ? {
+            ...base,
+            type: "text",
+            role: kind === "title" ? "title" : "body",
+            x: 15,
+            y: kind === "title" ? 12 : 38,
+            width: 70,
+            height: kind === "title" ? 16 : 22,
+            content: kind === "title" ? "Heading" : "Your text here",
+            fontSize: kind === "title" ? 44 : 24,
+            fontWeight: kind === "title" ? "bold" : "normal",
+            fontFamily: font,
+            textAlign: "left",
+            verticalAlign: kind === "title" ? "middle" : "top",
+            color: kind === "title" ? t.title : t.body,
+          }
+        : kind === "image"
+          ? { ...base, type: "image", role: "image", x: 30, y: 20, width: 40, height: 60, src: src ?? "", fit: "contain" }
+          : {
+              ...base,
+              type: "shape",
+              role: "accent",
+              x: kind === "line" ? 20 : 38,
+              y: kind === "line" ? 49.5 : 32,
+              width: kind === "line" ? 60 : kind === "circle" ? 20 : 24,
+              height: kind === "line" ? 1 : kind === "circle" ? (20 * 16) / 9 : 36,
+              backgroundColor: t.accent,
+              borderRadius: kind === "circle" ? 999 : kind === "rounded" ? 24 : kind === "line" ? 4 : 0,
+            };
+    setElements((els) => [...els, el]);
+    setSelectedElementId(el.id);
+    if (el.type === "text") setEditingId(el.id);
+  };
+
+  const insertImage = async () => {
+    const file = await pickImage();
+    if (!file) return;
+    const id = toast.loading("Uploading picture");
+    try {
+      const src = await uploadImage(file);
+      addElement("image", src);
+      toast.dismiss(id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Upload failed", { id });
     }
-    pendingSlides.current.delete(slideId);
-    const current = presentationRef.current;
-    const deletedIndex = current.slides.findIndex((s) => s.id === slideId);
-    const updated = {
-      ...current,
-      slides: current.slides.filter((s) => s.id !== slideId),
-    };
-    commit(updated);
+  };
+
+  /** Upload into an existing picture box (double-click or the inspector). */
+  const replaceImage = async (elementId: string) => {
+    const file = await pickImage();
+    if (!file) return;
+    const slideId = presentationRef.current.slides[activeRef.current]?.id;
+    const id = toast.loading("Uploading picture");
+    try {
+      const src = await uploadImage(file);
+      if (!slideId) return;
+      pushHistory();
+      // Resolved against the latest slide state: the upload may have taken a while
+      updateSlide(slideId, (s) => ({
+        ...s,
+        content: { ...s.content, elements: (s.content?.elements ?? []).map((el) => (el.id === elementId ? { ...el, src } : el)) },
+      }));
+      toast.dismiss(id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Upload failed", { id });
+    }
+  };
+
+  const deleteSelected = () => {
+    const id = selectedElementId;
+    if (!id) return;
+    setElements((els) => els.filter((el) => el.id !== id));
     setSelectedElementId(null);
-    setActiveSlideIndex((prev) => {
-      // Keep the same slide active when one before it is removed
-      const next = deletedIndex >= 0 && deletedIndex < prev ? prev - 1 : prev;
-      return Math.min(next, Math.max(0, updated.slides.length - 1));
-    });
+    setEditingId(null);
   };
 
-  const updateSlideContent = (elements: SlideElement[]) => {
-    if (!activeSlide) return;
-    updateSlide(activeSlide.id, (s) => ({ ...s, content: { elements } }));
-  };
-
-  const updateSlideBackground = (bg: string) => {
-    if (!activeSlide) return;
-    updateSlide(activeSlide.id, (s) => ({ ...s, background: bg }));
-  };
-
-  const addElement = (type: "text" | "image" | "shape", variant?: string) => {
-    if (!activeSlide) return;
-    const elements = activeSlide.content?.elements || [];
-    const newEl: SlideElement = {
-      id: `el_${Date.now()}`,
-      type,
-      x: 20 + Math.random() * 10,
-      y: 25 + Math.random() * 10,
-      width: type === "text" ? 60 : 30,
-      height: type === "text" ? 15 : 30,
-      content: type === "text" ? "Double-click to edit" : "",
-      fontSize: type === "text" ? 32 : undefined,
-      fontWeight: "normal",
-      fontFamily: "inherit",
-      textAlign: "center",
-      color: "#ffffff",
-      backgroundColor: type === "shape" ? "#7c3aed" : undefined,
-      borderRadius: type === "shape" ? (variant === "circle" ? 999 : variant === "rounded" ? 16 : 0) : undefined,
-      opacity: 1,
-      src: type === "image" ? "" : undefined,
-    };
-    updateSlideContent([...elements, newEl]);
-    setSelectedElementId(newEl.id);
-  };
-
-  const updateSelectedElement = (updates: Partial<SlideElement>) => {
-    if (!activeSlide || !selectedElementId) return;
-    const elementId = selectedElementId;
-    // Resolved against the latest slide state: this also runs after an async image upload
-    updateSlide(activeSlide.id, (s) => ({
-      ...s,
-      content: {
-        elements: (s.content?.elements || []).map((el) =>
-          el.id === elementId ? { ...el, ...updates } : el
-        ),
-      },
-    }));
-  };
-
-  const deleteSelectedElement = () => {
-    if (!activeSlide || !selectedElementId) return;
-    const elements = activeSlide.content?.elements || [];
-    updateSlideContent(elements.filter((el) => el.id !== selectedElementId));
-    setSelectedElementId(null);
-  };
-
-  const duplicateSelectedElement = () => {
-    if (!activeSlide || !selectedElement) return;
-    const elements = activeSlide.content?.elements || [];
-    const dupe: SlideElement = {
-      ...selectedElement,
-      id: `el_${Date.now()}`,
-      x: selectedElement.x + 3,
-      y: selectedElement.y + 3,
-    };
-    updateSlideContent([...elements, dupe]);
+  const duplicateSelected = () => {
+    if (!selectedElement) return;
+    const dupe: SlideElement = { ...selectedElement, id: newId(), x: selectedElement.x + 3, y: selectedElement.y + 3 };
+    setElements((els) => [...els, dupe]);
     setSelectedElementId(dupe.id);
   };
 
+  const arrange = (a: ArrangeAction) => {
+    const id = selectedElementId;
+    if (!id) return;
+    setElements((els) => {
+      const i = els.findIndex((e) => e.id === id);
+      if (i < 0) return els;
+      const copy = [...els];
+      const [el] = copy.splice(i, 1);
+      const to = a === "front" ? copy.length : a === "back" ? 0 : a === "forward" ? Math.min(copy.length, i + 1) : Math.max(0, i - 1);
+      copy.splice(to, 0, el);
+      return copy;
+    });
+  };
+
+  const align = (a: AlignAction) => {
+    const el = selectedElement;
+    if (!el) return;
+    const patch: Partial<SlideElement> =
+      a === "left" ? { x: 0 } : a === "hcenter" ? { x: (100 - el.width) / 2 } : a === "right" ? { x: 100 - el.width }
+      : a === "top" ? { y: 0 } : a === "vcenter" ? { y: (100 - el.height) / 2 } : { y: 100 - el.height };
+    updateSelected(patch);
+  };
+
+  const setBackground = (bg: string) => {
+    const slide = presentationRef.current.slides[activeRef.current];
+    if (!slide) return;
+    pushHistory(snapshot(), `bg:${slide.id}`);
+    updateSlide(slide.id, (s) => ({ ...s, background: bg }));
+  };
+
+  const applyTheme = (t: SlideTheme) => {
+    pushHistory();
+    const current = presentationRef.current;
+    const nextSlides = current.slides.map((s) => applyThemeToSlide(s, t));
+    commit({ ...current, theme: t.id, slides: nextSlides });
+    nextSlides.forEach(saveSlide);
+    setThemeId(t.id);
+    fetch(`/api/present/${presentation.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme: t.id }),
+    }).catch(() => {});
+    toast.success(`${t.name} theme applied`, { action: { label: "Undo", onClick: undo } });
+  };
+
+  // ─── Slide list ──────────────────────────────────────────────────────
   // Reorders are persisted in sequence so the last move always wins on the server
   const reorderChain = useRef<Promise<void>>(Promise.resolve());
-  const moveSlide = (index: number, direction: "up" | "down") => {
-    const current = presentationRef.current;
-    const newIndex = direction === "up" ? index - 1 : index + 1;
-    if (newIndex < 0 || newIndex >= current.slides.length) return;
-    const newSlides = [...current.slides];
-    [newSlides[index], newSlides[newIndex]] = [newSlides[newIndex], newSlides[index]];
-    commit({ ...current, slides: newSlides });
-    setActiveSlideIndex(newIndex);
-    const slideIds = newSlides.map((s) => s.id);
+  const persistOrder = (list: SlideData[]) => {
+    const slideIds = list.map((s) => s.id);
     reorderChain.current = reorderChain.current.then(async () => {
       try {
         const res = await fetch(`/api/present/${presentation.id}/slides`, {
@@ -551,126 +447,262 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
     });
   };
 
-  // ─── Export ──────────────────────────────────────────────────────────
+  const moveSlide = (from: number, to: number) => {
+    const current = presentationRef.current;
+    if (to < 0 || to >= current.slides.length || from === to) return;
+    const list = [...current.slides];
+    const [moved] = list.splice(from, 1);
+    list.splice(to, 0, moved);
+    commit({ ...current, slides: list });
+    setActiveSlideIndex(to);
+    persistOrder(list);
+  };
+
+  /** Creates a slide on the server and puts it at `at` (default: after the open slide). */
+  const createSlide = async (data: Partial<SlideData>, at?: number): Promise<SlideData | null> => {
+    const res = await fetch(`/api/present/${presentation.id}/slides`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        content: data.content ?? { elements: [] },
+        background: data.background ?? theme.background,
+        notes: data.notes ?? "",
+        layout: data.layout ?? "blank",
+      }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      toast.error("Failed to add slide");
+      return null;
+    }
+    const created: SlideData = await res.json();
+    const current = presentationRef.current;
+    const index = Math.min(at ?? activeRef.current + 1, current.slides.length);
+    const list = [...current.slides];
+    list.splice(index, 0, created);
+    commit({ ...current, slides: list });
+    setActiveSlideIndex(index);
+    setSelectedElementId(null);
+    setEditingId(null);
+    // New slides are appended on the server; move it if it belongs elsewhere
+    if (index !== list.length - 1) persistOrder(list);
+    return created;
+  };
+
+  const addSlide = (layoutId: string) => createSlide({ layout: layoutId, background: theme.background, content: { elements: buildLayout(layoutId, theme) } });
+
+  const duplicateSlide = (index: number) => {
+    const s = presentationRef.current.slides[index];
+    if (!s) return;
+    void createSlide(
+      { layout: s.layout, background: s.background, notes: s.notes, content: { elements: (s.content?.elements ?? []).map((el) => ({ ...el, id: newId() })) } },
+      index + 1,
+    );
+  };
+
+  const deleteSlide = async (index: number) => {
+    const current = presentationRef.current;
+    const slide = current.slides[index];
+    if (!slide || current.slides.length <= 1) return;
+    const res = await fetch(`/api/present/${presentation.id}/slides?slideId=${encodeURIComponent(slide.id)}`, { method: "DELETE" }).catch(() => null);
+    if (!res || (!res.ok && res.status !== 404)) {
+      toast.error("Failed to delete slide");
+      return;
+    }
+    pendingSlides.current.delete(slide.id);
+    const latest = presentationRef.current;
+    const list = latest.slides.filter((s) => s.id !== slide.id);
+    commit({ ...latest, slides: list });
+    setSelectedElementId(null);
+    setEditingId(null);
+    setActiveSlideIndex((prev) => Math.min(index < prev ? prev - 1 : prev, Math.max(0, list.length - 1)));
+    toast(`Slide ${index + 1} deleted`, {
+      action: { label: "Undo", onClick: () => void createSlide({ layout: slide.layout, background: slide.background, notes: slide.notes, content: slide.content }, index) },
+    });
+  };
+
+  // ─── Clipboard (elements) ────────────────────────────────────────────
+  const clipboard = useRef<SlideElement | null>(null);
+
+  // ─── Keyboard ────────────────────────────────────────────────────────
+  const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyHandler.current = (e: KeyboardEvent) => {
+    if (presenting !== null || helpOpen) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+
+    if (e.key === "F5" || (mod && e.key === "Enter")) {
+      e.preventDefault();
+      setPresenting(e.shiftKey || mod ? activeRef.current : 0);
+      return;
+    }
+    if (mod && k === "/") {
+      e.preventDefault();
+      setHelpOpen(true);
+      return;
+    }
+    if (isTyping(e.target)) return;
+
+    if (mod && k === "z") {
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+      return;
+    }
+    if (mod && k === "y") {
+      e.preventDefault();
+      redo();
+      return;
+    }
+    if (mod && k === "m") {
+      e.preventDefault();
+      void addSlide("content");
+      return;
+    }
+    if (mod && k === "d") {
+      e.preventDefault();
+      if (selectedElement) duplicateSelected();
+      else duplicateSlide(activeRef.current);
+      return;
+    }
+    if (mod && k === "c" && selectedElement) {
+      clipboard.current = selectedElement;
+      return;
+    }
+    if (mod && k === "x" && selectedElement) {
+      clipboard.current = selectedElement;
+      deleteSelected();
+      return;
+    }
+    if (mod && k === "v" && clipboard.current) {
+      e.preventDefault();
+      const src = clipboard.current;
+      const el = { ...src, id: newId(), x: src.x + 2, y: src.y + 2 };
+      clipboard.current = el;
+      setElements((els) => [...els, el]);
+      setSelectedElementId(el.id);
+      return;
+    }
+    if (mod && (e.key === "]" || e.key === "[")) {
+      e.preventDefault();
+      arrange(e.key === "]" ? (e.shiftKey ? "front" : "forward") : e.shiftKey ? "back" : "backward");
+      return;
+    }
+
+    if (selectedElement) {
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        deleteSelected();
+      } else if (e.key === "Escape") {
+        setSelectedElementId(null);
+      } else if (e.key === "Enter" && selectedElement.type === "text") {
+        e.preventDefault();
+        setEditingId(selectedElement.id);
+      } else if (e.key.startsWith("Arrow")) {
+        e.preventDefault();
+        const step = e.shiftKey ? 5 : 0.5;
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        updateSelected({ x: Math.round((selectedElement.x + dx) * 100) / 100, y: Math.round((selectedElement.y + dy) * 100) / 100 }, "nudge");
+      }
+      return;
+    }
+
+    // Nothing selected: move between slides
+    if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === "ArrowRight") {
+      e.preventDefault();
+      setActiveSlideIndex((i) => Math.min(i + 1, presentationRef.current.slides.length - 1));
+    } else if (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      setActiveSlideIndex((i) => Math.max(0, i - 1));
+    } else if (e.key === "Home") {
+      setActiveSlideIndex(0);
+    } else if (e.key === "End") {
+      setActiveSlideIndex(presentationRef.current.slides.length - 1);
+    } else if ((e.key === "Delete" || e.key === "Backspace") && (e.target as HTMLElement)?.closest?.("[aria-label='Slides']")) {
+      e.preventDefault();
+      void deleteSlide(activeRef.current);
+    }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keyHandler.current(e);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // ─── Export / import ─────────────────────────────────────────────────
   const handleExport = (format: "sppt" | "pptx") => {
-    const url = `/api/present/${presentation.id}/export?format=${format}`;
     const a = document.createElement("a");
-    a.href = url;
+    a.href = `/api/present/${presentation.id}/export?format=${format}`;
     a.download = `${title}.${format}`;
     a.click();
-    toast.success(`Exporting as .${format}`);
+    toast.success(`Downloading .${format}`);
   };
 
-  // ─── Import ──────────────────────────────────────────────────────────
   const handleImport = async (file: File) => {
+    const id = toast.loading(`Importing ${file.name}`);
     try {
-      const text = await file.text();
-      const data = JSON.parse(text);
+      const data = JSON.parse(await file.text());
       if (data?.format !== "sppt" || !Array.isArray(data.slides)) {
-        toast.error("Invalid .sppt file");
+        toast.error("Invalid .sppt file", { id });
         return;
       }
-      // Create slides from import
-      const created: SlideData[] = [];
+      let made = 0;
       for (const imported of data.slides) {
-        const res = await fetch(`/api/present/${presentation.id}/slides`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            content: imported.content,
-            background: imported.background || "#000000",
-            notes: imported.notes || "",
-            layout: imported.layout || "blank",
-          }),
-        });
-        if (res.ok) {
-          created.push(await res.json());
-        }
+        const ok = await createSlide(
+          { content: imported.content, background: imported.background || "#000000", notes: imported.notes || "", layout: imported.layout || "blank" },
+          presentationRef.current.slides.length,
+        );
+        if (ok) made++;
       }
-      const current = presentationRef.current;
-      commit({ ...current, slides: [...current.slides, ...created] });
-      if (created.length === data.slides.length) {
-        toast.success(`Imported ${created.length} slides`);
-      } else {
-        toast.error(`Imported ${created.length} of ${data.slides.length} slides`);
-      }
+      if (made === data.slides.length) toast.success(`Imported ${made} slides`, { id });
+      else toast.error(`Imported ${made} of ${data.slides.length} slides`, { id });
     } catch {
-      toast.error("Failed to import file");
+      toast.error("Failed to import file", { id });
     }
   };
 
-  // ─── Share ───────────────────────────────────────────────────────────
-  const handleShare = async () => {
-    setShareLoading(true);
-    try {
-      const res = await fetch(`/api/present/${presentation.id}/share`, { method: "POST" });
-      if (!res.ok) throw new Error();
-      const { shareId: newId } = await res.json();
-      setShareId(newId);
-      const url = `${window.location.origin}/view/slides/${newId}`;
-      await navigator.clipboard.writeText(url);
-      toast.success("Share link copied to clipboard!");
-    } catch {
-      toast.error("Failed to create share link");
-    } finally {
-      setShareLoading(false);
-    }
-  };
+  const saveState: SaveState = saveFailed ? "error" : savingCount > 0 ? "saving" : "saved";
+  const notes = activeSlide?.notes ?? "";
 
-  const handleUnshare = async () => {
-    setShareLoading(true);
-    try {
-      await fetch(`/api/present/${presentation.id}/share`, { method: "DELETE" });
-      setShareId(null);
-      toast.success("Share link revoked");
-    } catch {
-      toast.error("Failed to revoke share link");
-    } finally {
-      setShareLoading(false);
-    }
-  };
+  const sorterProps = useMemo(
+    () => ({ slides, activeIndex: activeSlideIndex, theme }),
+    [slides, activeSlideIndex, theme],
+  );
 
-  if (presenting) {
+  if (presenting !== null) {
     return (
       <PresentMode
         slides={slides}
-        startIndex={activeSlideIndex}
-        onExit={() => setPresenting(false)}
+        startIndex={presenting}
+        onExit={(last) => {
+          setPresenting(null);
+          setActiveSlideIndex(last);
+        }}
       />
     );
   }
 
-  return (
-    <div className="flex-1 flex flex-col overflow-hidden">
-      {/* Top bar */}
-      <header className="flex items-center justify-between border-b border-border px-4 py-2 gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <AppSwitcher current="present" />
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => router.push("/present")}
-            aria-label="Back to presentations"
-            className="shrink-0"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
-          <Input
-            value={title}
-            onChange={(e) => saveTitle(e.target.value)}
-            className="border-none bg-transparent text-base font-semibold h-8 px-2 focus:bg-white/[0.04] rounded-md max-w-xs"
-            placeholder="Untitled Presentation"
-          />
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {saving && (
-            <span className="text-xs text-muted-foreground flex items-center gap-1 mr-1">
-              <div className="h-2 w-2 rounded-full bg-warn" />
-              Saving
-            </span>
-          )}
+  const roundBtn =
+    "grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground disabled:opacity-30 data-popup-open:bg-white/[0.06] data-popup-open:text-foreground";
 
-          {/* Import */}
+  return (
+    <TooltipProvider delay={350}>
+      <div className="flex flex-1 flex-col overflow-hidden">
+        <SuiteTopBar
+          app="present"
+          title={
+            <input
+              value={title}
+              onChange={(e) => saveTitle(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+              placeholder="Untitled Presentation"
+              aria-label="Presentation title"
+              className="h-9 w-full min-w-0 truncate rounded-md border border-transparent bg-transparent px-2 text-[15px] font-semibold outline-none transition-colors placeholder:text-muted-foreground hover:border-white/[0.08] focus:border-ring focus:bg-white/[0.03]"
+            />
+          }
+          status={<SaveStatus state={saveState} />}
+        >
+          <SharePopover endpoint={`/api/present/${presentation.id}/share`} viewPath="/view/slides/" shareId={shareId} onChange={setShareId} noun="presentation" />
           <input
             ref={importRef}
             type="file"
@@ -678,305 +710,322 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) handleImport(file);
+              if (file) void handleImport(file);
               e.target.value = "";
             }}
           />
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-1.5 text-xs h-8"
-            onClick={() => importRef.current?.click()}
-          >
-            <Upload className="h-3.5 w-3.5" />
-            Import
-          </Button>
-
-          {/* Export dropdown */}
-          <div className="relative group">
-            <Button variant="ghost" size="sm" className="gap-1.5 text-xs h-8">
-              <Download className="h-3.5 w-3.5" />
-              Export
-            </Button>
-            <div className="absolute right-0 top-full mt-1 bg-zinc-900 border border-zinc-800 rounded-lg shadow-lg py-1 min-w-[140px] z-50 hidden group-hover:block">
-              <button
-                onClick={() => handleExport("sppt")}
-                className="w-full text-left px-3 py-1.5 text-xs hover:bg-zinc-800"
+          <DropdownMenu>
+            <DropdownMenuTrigger aria-label="More" className={roundBtn}>
+              <MoreHorizontal className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" sideOffset={8} className="w-64 p-1.5">
+              <DropdownMenuLabel>File</DropdownMenuLabel>
+              <DropdownMenuItem onClick={() => importRef.current?.click()} className="py-1.5">
+                <Upload className="text-muted-foreground" /> Import slides (.sppt)…
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => handleExport("pptx")} className="py-1.5">
+                <FileDown className="text-muted-foreground" /> Download as PowerPoint (.pptx)
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => handleExport("sppt")} className="py-1.5">
+                <Download className="text-muted-foreground" /> Download as .sppt
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => setHelpOpen(true)} className="py-1.5">
+                <Keyboard className="text-muted-foreground" /> Keyboard shortcuts
+                <Shortcut keys="Mod+/" className="ms-auto opacity-70" />
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <div className="flex items-center">
+            <Hint label="Present from this slide" keys="Shift+F5">
+              <Button onClick={() => setPresenting(activeSlideIndex)} className="h-8 rounded-s-full rounded-e-none ps-3 pe-2.5">
+                <Play className="size-3.5 fill-current" />
+                <span className="hidden sm:inline">Present</span>
+              </Button>
+            </Hint>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label="Present options"
+                render={<Button className="h-8 rounded-s-none rounded-e-full border-s border-black/20 px-1.5" />}
               >
-                Download as .sppt
-              </button>
-              <button
-                onClick={() => handleExport("pptx")}
-                className="w-full text-left px-3 py-1.5 text-xs hover:bg-zinc-800"
-              >
-                Download as .pptx
-              </button>
-            </div>
+                <ChevronDown className="size-3.5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sideOffset={8} className="w-56 p-1.5">
+                <DropdownMenuItem onClick={() => setPresenting(0)} className="py-1.5">
+                  <Play className="text-muted-foreground" /> From the beginning
+                  <Shortcut keys="F5" className="ms-auto opacity-70" />
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setPresenting(activeSlideIndex)} className="py-1.5">
+                  <Play className="text-muted-foreground" /> From this slide
+                  <Shortcut keys="Shift+F5" className="ms-auto opacity-70" />
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
+        </SuiteTopBar>
 
-          {/* Share */}
-          <div className="relative">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="gap-1.5 text-xs h-8"
-              onClick={() => setShowShareMenu(!showShareMenu)}
-              disabled={sharingLoading}
-            >
-              {sharingLoading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Share2 className="h-3.5 w-3.5" />
-              )}
-              Share
-            </Button>
-            {showShareMenu && (
-              <div className="absolute right-0 top-full mt-1 bg-zinc-900 border border-zinc-800 rounded-lg shadow-lg p-3 min-w-[260px] z-50">
-                {shareId ? (
-                  <div className="space-y-2">
-                    <p className="text-xs text-muted-foreground">Anyone with the link can view:</p>
-                    <div className="flex items-center gap-1.5">
-                      <Input
-                        value={`${typeof window !== "undefined" ? window.location.origin : ""}/view/slides/${shareId}`}
-                        readOnly
-                        className="h-7 text-xs flex-1"
-                        onFocus={(e) => e.target.select()}
-                      />
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-7 text-xs shrink-0"
-                        onClick={() => {
-                          navigator.clipboard.writeText(`${window.location.origin}/view/slides/${shareId}`);
-                          toast.success("Copied!");
-                        }}
-                      >
-                        <Link className="h-3 w-3" />
-                      </Button>
+        {/* Toolbar */}
+        <div role="toolbar" aria-label="Slide tools" className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-white/[0.06] px-2 scrollbar-none sm:px-3">
+          <Hint label="Undo" keys="Mod+Z">
+            <button type="button" aria-label="Undo" disabled={!historyLen.undo} onClick={undo} className={toolClass()}>
+              <Undo2 />
+            </button>
+          </Hint>
+          <Hint label="Redo" keys="Mod+Shift+Z">
+            <button type="button" aria-label="Redo" disabled={!historyLen.redo} onClick={redo} className={toolClass()}>
+              <Redo2 />
+            </button>
+          </Hint>
+          <ToolDivider />
+          <LayoutPicker theme={theme} onPick={addSlide} side="bottom" align="start">
+            <button type="button" className={cn(toolClass(), "gap-1.5 px-2 data-popup-open:bg-white/[0.06]")}>
+              <Plus />
+              <span className="text-sm">Slide</span>
+            </button>
+          </LayoutPicker>
+          <ToolDivider />
+          <Hint label="Text box">
+            <button type="button" aria-label="Text box" onClick={() => addElement("text")} className={cn(toolClass(), "gap-1.5 px-2")}>
+              <Type />
+              <span className="hidden text-sm md:inline">Text</span>
+            </button>
+          </Hint>
+          <DropdownMenu>
+            <Hint label="Shape">
+              <DropdownMenuTrigger className={cn(toolClass(), "gap-1 px-2 data-popup-open:bg-white/[0.06]")}>
+                <Square />
+                <span className="hidden text-sm md:inline">Shape</span>
+                <ChevronDown className="!size-3 opacity-50" />
+              </DropdownMenuTrigger>
+            </Hint>
+            <DropdownMenuContent className="w-48 p-1.5">
+              <DropdownMenuItem onClick={() => addElement("rect")}>
+                <Square className="text-muted-foreground" /> Rectangle
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => addElement("rounded")}>
+                <Square className="rounded text-muted-foreground" /> Rounded rectangle
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => addElement("circle")}>
+                <Circle className="text-muted-foreground" /> Circle
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => addElement("line")}>
+                <Minus className="text-muted-foreground" /> Line
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Hint label="Picture">
+            <button type="button" aria-label="Picture" onClick={insertImage} className={cn(toolClass(), "gap-1.5 px-2")}>
+              <ImagePlus />
+              <span className="hidden text-sm md:inline">Picture</span>
+            </button>
+          </Hint>
+          <ToolDivider />
+          <Popover>
+            <Hint label="Theme">
+              <PopoverTrigger className={cn(toolClass(), "gap-1.5 px-2 data-popup-open:bg-white/[0.06]")}>
+                <Palette />
+                <span className="hidden text-sm md:inline">{theme.name}</span>
+              </PopoverTrigger>
+            </Hint>
+            <PopoverContent align="start" className="w-[22rem] gap-3 p-3">
+              <div>
+                <p className="text-sm font-semibold">Theme</p>
+                <p className="text-xs text-muted-foreground">Recolours every slide. Undo puts it back.</p>
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                {THEMES.map((t) => (
+                  <button key={t.id} type="button" onClick={() => applyTheme(t)} className="group text-left">
+                    <div className={cn("overflow-hidden rounded border transition-colors", t.id === theme.id ? "border-violet" : "border-white/10 group-hover:border-white/30")}>
+                      <ThemeSwatch theme={t} />
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="w-full text-xs h-7 text-danger hover:text-danger gap-1"
-                      onClick={() => { handleUnshare(); setShowShareMenu(false); }}
-                    >
-                      <Link2Off className="h-3 w-3" />
-                      Revoke Link
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <p className="text-xs text-muted-foreground">This presentation is private.</p>
-                    <Button
-                      size="sm"
-                      className="w-full text-xs h-7 gap-1"
-                      onClick={() => { handleShare(); }}
-                    >
-                      <Link className="h-3 w-3" />
-                      Create Share Link
-                    </Button>
-                  </div>
-                )}
+                    <p className={cn("mt-1 truncate text-[11px]", t.id === theme.id ? "text-foreground" : "text-muted-foreground")}>{t.name}</p>
+                  </button>
+                ))}
               </div>
-            )}
-          </div>
-
-          <Separator orientation="vertical" className="h-5" />
-
-          <Button
-            onClick={() => setPresenting(true)}
-            className="gap-2 bg-primary hover:bg-primary/90 text-white"
-          >
-            <Play className="h-4 w-4" />
-            Present
-          </Button>
-        </div>
-      </header>
-
-      <div className="flex-1 flex overflow-hidden">
-        {/* Slide panel (left) */}
-        <div className="w-48 shrink-0 border-r border-border bg-card flex flex-col overflow-hidden">
-          <div className="flex-1 overflow-auto p-2 space-y-2">
-            {slides.map((slide, index) => (
-              <div
-                key={slide.id}
-                onClick={() => {
-                  setActiveSlideIndex(index);
-                  setSelectedElementId(null);
-                }}
-                className={`group relative rounded-lg cursor-pointer transition-all border-2 ${
-                  index === activeSlideIndex
-                    ? "border-primary shadow-md"
-                    : "border-transparent hover:border-zinc-700"
-                }`}
-              >
-                <div
-                  className="aspect-video rounded-md overflow-hidden flex items-center justify-center text-xs"
-                  style={{ backgroundColor: slide.background }}
-                >
-                  <span className="text-white/30 text-[8px] font-mono">
-                    {index + 1}
-                  </span>
-                </div>
-                {/* Slide actions */}
-                <div className="absolute top-0.5 right-0.5 opacity-0 group-hover:opacity-100 flex gap-0.5 transition-opacity">
-                  {index > 0 && (
-                    <button
-                      onClick={(e) => { e.stopPropagation(); moveSlide(index, "up"); }}
-                      className="h-4 w-4 rounded bg-black/50 text-white flex items-center justify-center hover:bg-black/70"
-                    >
-                      <ChevronUp className="h-3 w-3" />
-                    </button>
-                  )}
-                  {index < slides.length - 1 && (
-                    <button
-                      onClick={(e) => { e.stopPropagation(); moveSlide(index, "down"); }}
-                      className="h-4 w-4 rounded bg-black/50 text-white flex items-center justify-center hover:bg-black/70"
-                    >
-                      <ChevronDown className="h-3 w-3" />
-                    </button>
-                  )}
-                  {slides.length > 1 && (
-                    <button
-                      onClick={(e) => { e.stopPropagation(); deleteSlide(slide.id); }}
-                      className="h-4 w-4 rounded bg-red-500/80 text-white flex items-center justify-center hover:bg-danger"
-                    >
-                      <Trash2 className="h-2.5 w-2.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="p-2 border-t border-border">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={addSlide}
-              className="w-full gap-1.5 text-xs"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add Slide
-            </Button>
+            </PopoverContent>
+          </Popover>
+          <div className="ms-auto flex items-center gap-0.5 ps-2">
+            <Hint label="Speaker notes">
+              <button type="button" aria-label="Speaker notes" aria-pressed={notesOpen} onClick={() => setNotesOpen((o) => !o)} className={toolClass(notesOpen)}>
+                <NotebookText />
+              </button>
+            </Hint>
+            <Hint label="Format panel">
+              <button type="button" aria-label="Format panel" aria-pressed={inspectorOpen} onClick={() => setInspectorOpen((o) => !o)} className={toolClass(inspectorOpen)}>
+                <PanelRight />
+              </button>
+            </Hint>
           </div>
         </div>
 
-        {/* Main canvas area */}
-        <div className="flex-1 flex flex-col overflow-hidden">
-          {/* Toolbar */}
-          <div className="flex items-center gap-1 px-3 py-1.5 border-b border-border bg-[#080808] shrink-0 flex-wrap">
-            {/* Insert */}
-            <span className="text-[10px] text-muted-foreground font-medium mr-1">Insert:</span>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => addElement("text")}
-              title="Add Text Box"
-              className="h-7 w-7"
-            >
-              <Type className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => addElement("shape")}
-              title="Add Rectangle"
-              className="h-7 w-7"
-            >
-              <Square className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => addElement("shape", "rounded")}
-              title="Add Rounded Rectangle"
-              className="h-7 w-7"
-            >
-              <Square className="h-3.5 w-3.5 rounded-sm" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => addElement("shape", "circle")}
-              title="Add Circle"
-              className="h-7 w-7"
-            >
-              <Circle className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => addElement("image")}
-              title="Add Image"
-              className="h-7 w-7"
-            >
-              <ImageIcon className="h-3.5 w-3.5" />
-            </Button>
+        <div className="relative flex min-h-0 flex-1">
+          {/* Slides, beside the canvas on wide screens */}
+          <aside className="hidden w-52 shrink-0 border-e border-white/[0.06] md:block xl:w-60">
+            <SlideSorter
+              {...sorterProps}
+              orientation="vertical"
+              onSelect={(i) => {
+                setActiveSlideIndex(i);
+                setSelectedElementId(null);
+                setEditingId(null);
+              }}
+              onMove={moveSlide}
+              onDuplicate={duplicateSlide}
+              onDelete={(i) => void deleteSlide(i)}
+              onAdd={(l) => void addSlide(l)}
+            />
+          </aside>
 
-            <div className="w-px h-5 bg-zinc-800 mx-2" />
-
-            {/* Background colors */}
-            <span className="text-[10px] text-muted-foreground font-medium mr-1">Background:</span>
-            <div className="flex items-center gap-0.5">
-              {BG_COLORS.map((color) => (
-                <button
-                  key={color}
-                  onClick={() => updateSlideBackground(color)}
-                  className={`h-5 w-5 rounded-full border-2 transition-all hover:scale-110 ${
-                    activeSlide?.background === color
-                      ? "border-primary scale-110"
-                      : "border-zinc-700"
-                  }`}
-                  style={{ backgroundColor: color }}
-                  title={color}
+          <section className="flex min-w-0 flex-1 flex-col bg-[#070708]">
+            <div className="relative min-h-0 flex-1">
+              {activeSlide ? (
+                <SlideCanvas
+                  slide={activeSlide}
+                  selectedId={selectedElementId}
+                  onSelect={(id) => {
+                    setSelectedElementId(id);
+                    if (id !== editingId) setEditingId(null);
+                  }}
+                  onChange={onCanvasChange}
+                  editingId={editingId}
+                  onEditingChange={setEditingId}
+                  onPickImage={(id) => void replaceImage(id)}
                 />
-              ))}
+              ) : (
+                <div className="grid h-full place-items-center">
+                  <Button onClick={() => void addSlide("title")} className="rounded-full">
+                    <LayoutTemplate className="size-4" /> Add a slide
+                  </Button>
+                </div>
+              )}
+              <p className="pointer-events-none absolute bottom-2 left-1/2 hidden -translate-x-1/2 text-xs text-muted-foreground tabular-nums md:block">
+                Slide {activeSlideIndex + 1} of {slides.length}
+              </p>
             </div>
-          </div>
 
-          {/* Canvas */}
-          <div className="flex-1 overflow-auto flex items-center justify-center p-6 bg-[#070707]">
-            {activeSlide && (
-              <SlideCanvas
-                slide={activeSlide}
-                onUpdateElements={updateSlideContent}
-                onSelectElement={setSelectedElementId}
-                selectedElementId={selectedElementId}
-                isEditing
+            {/* Slides as a strip on small screens */}
+            <div className="h-20 shrink-0 border-t border-white/[0.06] bg-background md:hidden">
+              <SlideSorter
+                {...sorterProps}
+                orientation="horizontal"
+                onSelect={(i) => {
+                  setActiveSlideIndex(i);
+                  setSelectedElementId(null);
+                  setEditingId(null);
+                }}
+                onMove={moveSlide}
+                onDuplicate={duplicateSlide}
+                onDelete={(i) => void deleteSlide(i)}
+                onAdd={(l) => void addSlide(l)}
               />
+            </div>
+
+            {notesOpen && activeSlide && (
+              <div className="shrink-0 border-t border-white/[0.06] bg-background">
+                <textarea
+                  value={notes}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    updateSlide(activeSlide.id, (s) => ({ ...s, notes: value }), false);
+                  }}
+                  onBlur={() => {
+                    const latest = presentationRef.current.slides.find((s) => s.id === activeSlide.id);
+                    if (latest) saveSlide(latest);
+                  }}
+                  placeholder="Speaker notes. Only you see these, in present mode (N)."
+                  aria-label="Speaker notes"
+                  className="block h-24 w-full resize-none bg-transparent px-5 py-3 text-sm leading-relaxed outline-none placeholder:text-muted-foreground"
+                />
+              </div>
             )}
-          </div>
+          </section>
 
-          {/* Notes */}
-          {activeSlide && (
-            <div className="border-t border-border px-4 py-2 shrink-0">
-              <textarea
-                value={activeSlide.notes || ""}
-                onChange={(e) => {
-                  const notes = e.target.value;
-                  updateSlide(activeSlide.id, (s) => ({ ...s, notes }), false);
-                }}
-                onBlur={() => {
-                  const latest = presentationRef.current.slides.find((s) => s.id === activeSlide.id);
-                  if (latest) saveSlide(latest);
-                }}
-                placeholder="Speaker notes..."
-                className="w-full h-16 resize-none text-xs bg-transparent outline-none placeholder:text-muted-foreground"
+          {/* Format panel */}
+          {inspectorOpen && activeSlide && (
+            <aside className="absolute inset-y-0 right-0 z-30 w-72 shrink-0 border-s border-white/[0.06] bg-background shadow-2xl shadow-black/60 xl:static xl:shadow-none">
+              <Inspector
+                slide={activeSlide}
+                element={selectedElement}
+                theme={theme}
+                onElement={updateSelected}
+                onDelete={deleteSelected}
+                onDuplicate={duplicateSelected}
+                onArrange={arrange}
+                onAlign={align}
+                onBackground={setBackground}
+                onTheme={applyTheme}
+                onReplaceImage={() => selectedElement && void replaceImage(selectedElement.id)}
               />
-            </div>
+            </aside>
           )}
         </div>
 
-        {/* Properties panel (right) — shown when element selected */}
-        {selectedElement && (
-          <PropertiesPanel
-            element={selectedElement}
-            onUpdate={updateSelectedElement}
-            onDelete={deleteSelectedElement}
-            onDuplicate={duplicateSelectedElement}
-          />
-        )}
+        <PresentShortcuts open={helpOpen} onOpenChange={setHelpOpen} />
       </div>
-    </div>
+    </TooltipProvider>
+  );
+}
+
+const SHORTCUTS: { title: string; items: [string, string][] }[] = [
+  {
+    title: "Editing",
+    items: [
+      ["Undo / redo", "Mod+Z"],
+      ["Duplicate", "Mod+D"],
+      ["Copy / paste element", "Mod+C"],
+      ["Delete element", "Delete"],
+      ["Nudge (Shift: further)", "Arrow"],
+      ["Type in a text box", "Enter"],
+      ["Forward / backward", "Mod+]"],
+      ["Deselect", "Esc"],
+    ],
+  },
+  {
+    title: "Slides",
+    items: [
+      ["New slide", "Mod+M"],
+      ["Next / previous slide", "Arrow"],
+      ["Present from start", "F5"],
+      ["Present from here", "Shift+F5"],
+      ["Snap off while dragging", "Alt"],
+      ["Keep shape while resizing", "Shift"],
+    ],
+  },
+  {
+    title: "Presenting",
+    items: [
+      ["Next / previous", "Space"],
+      ["All slides", "G"],
+      ["Speaker notes", "N"],
+      ["Black / white screen", "B"],
+      ["Go to slide 3", "3+Enter"],
+      ["Full screen", "F"],
+      ["End show", "Esc"],
+    ],
+  },
+];
+
+function PresentShortcuts({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85dvh] overflow-y-auto p-6 sm:max-w-3xl">
+        <DialogTitle className="text-2xl font-black uppercase italic tracking-tighter">Shortcuts</DialogTitle>
+        <div className="grid gap-8 md:grid-cols-3">
+          {SHORTCUTS.map((g) => (
+            <section key={g.title}>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{g.title}</h3>
+              <ul className="divide-y divide-white/[0.06]">
+                {g.items.map(([label, keys]) => (
+                  <li key={label} className="flex items-center justify-between gap-3 py-2 text-sm">
+                    <span>{label}</span>
+                    <Shortcut keys={keys} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

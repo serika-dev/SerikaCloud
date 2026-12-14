@@ -139,6 +139,7 @@ export async function GET(
             fontSize: el.fontSize || 24,
             fontFace: el.fontFamily?.split(",")[0]?.trim() || "Arial",
             bold: el.fontWeight === "bold",
+            italic: el.italic === true,
             color: (el.color || "#ffffff").replace("#", ""),
             align:
               el.textAlign === "center"
@@ -146,7 +147,9 @@ export async function GET(
                 : el.textAlign === "right"
                   ? "right"
                   : "left",
-            valign: "middle",
+            valign: el.verticalAlign === "top" ? "top" : el.verticalAlign === "bottom" ? "bottom" : "middle",
+            ...(typeof el.opacity === "number" && el.opacity < 1 ? { transparency: Math.round((1 - el.opacity) * 100) } : {}),
+            ...(el.rotation ? { rotate: el.rotation } : {}),
             wrap: true,
           });
         } else if (el.type === "image" && typeof el.src === "string" && el.src) {
@@ -165,7 +168,10 @@ export async function GET(
             h,
             fill: {
               color: (el.backgroundColor || "#7c3aed").replace("#", ""),
+              ...(typeof el.opacity === "number" && el.opacity < 1 ? { transparency: Math.round((1 - el.opacity) * 100) } : {}),
             },
+            ...(el.borderWidth ? { line: { color: (el.borderColor || "#ffffff").replace("#", ""), width: el.borderWidth } } : {}),
+            ...(el.rotation ? { rotate: el.rotation } : {}),
             rectRadius:
               !isCircle && el.borderRadius ? el.borderRadius / 100 : undefined,
           } as any);

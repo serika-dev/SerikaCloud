@@ -1,327 +1,336 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { ImagePlus } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { boxStyle, ElementBody, justifyFor, textStyle } from "./slide-view";
+import type { SlideData, SlideElement } from "./types";
 
-export interface SlideElement {
-  id: string;
-  type: "text" | "image" | "shape";
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  content: string;
-  fontSize?: number;
-  fontWeight?: string;
-  fontFamily?: string;
-  textAlign?: string;
-  color?: string;
-  backgroundColor?: string;
-  borderRadius?: number;
-  borderColor?: string;
-  borderWidth?: number;
-  opacity?: number;
-  rotation?: number;
-  src?: string;
-}
+export type { SlideData, SlideElement } from "./types";
 
-export interface SlideData {
-  id: string;
-  order: number;
-  content: { elements: SlideElement[] };
-  notes: string | null;
-  layout: string;
-  background: string;
-}
-
-interface SlideCanvasProps {
-  slide: SlideData;
-  onUpdateElements?: (elements: SlideElement[]) => void;
-  onSelectElement?: (id: string | null) => void;
-  selectedElementId?: string | null;
-  isEditing?: boolean;
-  scale?: number;
-}
-
-type ResizeHandle = "nw" | "ne" | "sw" | "se" | "n" | "s" | "e" | "w";
-
-const HANDLE_CURSORS: Record<ResizeHandle, string> = {
-  nw: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize", se: "nwse-resize",
+type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+const CURSOR: Record<Handle, string> = {
+  nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize",
   n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize",
 };
 
+/** Snap distance, in % of the slide. */
+const SNAP = 1.2;
+
+interface Guides {
+  x: number[];
+  y: number[];
+}
+
+/** Finds the nearest edge/centre line within SNAP for a moving box and returns the shift. */
+function snapAxis(edges: number[], targets: number[]): { delta: number; line: number | null } {
+  let best = { delta: 0, line: null as number | null, dist: SNAP };
+  for (const e of edges) {
+    for (const t of targets) {
+      const d = Math.abs(t - e);
+      if (d < best.dist) best = { delta: t - e, line: t, dist: d };
+    }
+  }
+  return { delta: best.delta, line: best.line };
+}
+
+/**
+ * The slide being edited, scaled to fill the space it has. Click to select, drag to move
+ * (snapping to the slide's centre and edges and to other elements), drag the handles to
+ * resize (Shift keeps the shape), double-click text to type and pictures to replace them.
+ *
+ * `onChange(elements, done)` runs while dragging with done=false (draw only) and once
+ * more with done=true when the gesture ends (save it).
+ */
 export function SlideCanvas({
   slide,
-  onUpdateElements,
-  onSelectElement,
-  selectedElementId,
-  isEditing = false,
-  scale = 1,
-}: SlideCanvasProps) {
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const canvasRef = useRef<HTMLDivElement>(null);
+  selectedId,
+  onSelect,
+  onChange,
+  editingId,
+  onEditingChange,
+  onPickImage,
+}: {
+  slide: SlideData;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  onChange: (elements: SlideElement[], done: boolean) => void;
+  editingId: string | null;
+  onEditingChange: (id: string | null) => void;
+  onPickImage: (elementId: string) => void;
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [guides, setGuides] = useState<Guides>({ x: [], y: [] });
+  const elements = slide.content?.elements ?? [];
 
-  const elements = slide.content?.elements || [];
+  // Fit 16:9 into whatever room the editor gives the canvas
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const fit = () => {
+      const r = wrap.getBoundingClientRect();
+      const pad = r.width < 640 ? 24 : 64;
+      setWidth(Math.max(200, Math.floor(Math.min(r.width - pad, ((r.height - pad) * 16) / 9))));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, []);
 
-  const handleCanvasClick = (e: React.MouseEvent) => {
-    if (e.target === canvasRef.current) {
-      onSelectElement?.(null);
-      setEditingId(null);
-    }
-  };
-
-  const handleElementMouseDown = (e: React.MouseEvent, el: SlideElement) => {
-    if (!isEditing || editingId === el.id) return;
-    e.preventDefault();
+  const startMove = (e: ReactPointerEvent, el: SlideElement) => {
+    if (e.button !== 0 || editingId === el.id) return;
     e.stopPropagation();
-    onSelectElement?.(el.id);
+    onSelect(el.id);
+    const stage = stageRef.current?.getBoundingClientRect();
+    if (!stage) return;
+    const sx = e.clientX;
+    const sy = e.clientY;
+    let moved = false;
+    let latest = elements;
+    const others = elements.filter((o) => o.id !== el.id);
+    const xTargets = [0, 50, 100, ...others.flatMap((o) => [o.x, o.x + o.width / 2, o.x + o.width])];
+    const yTargets = [0, 50, 100, ...others.flatMap((o) => [o.y, o.y + o.height / 2, o.y + o.height])];
 
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-
-    const startX = e.clientX;
-    const startY = e.clientY;
-
-    const handleMouseMove = (me: MouseEvent) => {
-      const dx = ((me.clientX - startX) / rect.width) * 100;
-      const dy = ((me.clientY - startY) / rect.height) * 100;
-      const updated = elements.map((elem) =>
-        elem.id === el.id
-          ? {
-              ...elem,
-              x: Math.max(0, Math.min(100 - elem.width, el.x + dx)),
-              y: Math.max(0, Math.min(100 - elem.height, el.y + dy)),
-            }
-          : elem
-      );
-      onUpdateElements?.(updated);
-    };
-
-    const handleMouseUp = () => {
-      document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
-    };
-
-    document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", handleMouseUp);
-  };
-
-  const handleResizeMouseDown = (
-    e: React.MouseEvent,
-    el: SlideElement,
-    handle: ResizeHandle
-  ) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-
-    const startX = e.clientX;
-    const startY = e.clientY;
-
-    const handleMouseMove = (me: MouseEvent) => {
-      const dx = ((me.clientX - startX) / rect.width) * 100;
-      const dy = ((me.clientY - startY) / rect.height) * 100;
-
-      let { x, y, width, height } = el;
-
-      if (handle.includes("e")) { width = Math.max(5, el.width + dx); }
-      if (handle.includes("w")) { width = Math.max(5, el.width - dx); x = el.x + dx; }
-      if (handle.includes("s")) { height = Math.max(3, el.height + dy); }
-      if (handle.includes("n")) { height = Math.max(3, el.height - dy); y = el.y + dy; }
-
-      const updated = elements.map((elem) =>
-        elem.id === el.id ? { ...elem, x, y, width, height } : elem
-      );
-      onUpdateElements?.(updated);
-    };
-
-    const handleMouseUp = () => {
-      document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
-    };
-
-    document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", handleMouseUp);
-  };
-
-  const handleDoubleClick = (el: SlideElement) => {
-    if (!isEditing) return;
-    if (el.type === "text") {
-      setEditingId(el.id);
-    } else if (el.type === "image") {
-      const url = window.prompt("Enter image URL:", el.src || "");
-      if (url !== null) {
-        const updated = elements.map((elem) =>
-          elem.id === el.id ? { ...elem, src: url } : elem
-        );
-        onUpdateElements?.(updated);
+    const move = (me: PointerEvent) => {
+      const dx = ((me.clientX - sx) / stage.width) * 100;
+      const dy = ((me.clientY - sy) / stage.height) * 100;
+      if (!moved && Math.hypot(me.clientX - sx, me.clientY - sy) < 3) return;
+      moved = true;
+      let x = el.x + dx;
+      let y = el.y + dy;
+      let gx: number | null = null;
+      let gy: number | null = null;
+      if (!me.altKey) {
+        const sxr = snapAxis([x, x + el.width / 2, x + el.width], xTargets);
+        const syr = snapAxis([y, y + el.height / 2, y + el.height], yTargets);
+        x += sxr.delta;
+        y += syr.delta;
+        gx = sxr.line;
+        gy = syr.line;
       }
-    }
+      x = Math.max(-el.width + 2, Math.min(98, x));
+      y = Math.max(-el.height + 2, Math.min(98, y));
+      setGuides({ x: gx === null ? [] : [gx], y: gy === null ? [] : [gy] });
+      latest = elements.map((o) => (o.id === el.id ? { ...o, x: round(x), y: round(y) } : o));
+      onChange(latest, false);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      setGuides({ x: [], y: [] });
+      if (moved) onChange(latest, true);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   };
 
-  const handleTextChange = (id: string, value: string) => {
-    const updated = elements.map((el) =>
-      el.id === id ? { ...el, content: value } : el
-    );
-    onUpdateElements?.(updated);
+  const startResize = (e: ReactPointerEvent, el: SlideElement, h: Handle) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const stage = stageRef.current?.getBoundingClientRect();
+    if (!stage) return;
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const ratio = el.width / el.height;
+    let latest = elements;
+    const move = (me: PointerEvent) => {
+      const dx = ((me.clientX - sx) / stage.width) * 100;
+      const dy = ((me.clientY - sy) / stage.height) * 100;
+      let { x, y, width: w, height: hh } = el;
+      if (h.includes("e")) w = el.width + dx;
+      if (h.includes("w")) {
+        w = el.width - dx;
+        x = el.x + dx;
+      }
+      if (h.includes("s")) hh = el.height + dy;
+      if (h.includes("n")) {
+        hh = el.height - dy;
+        y = el.y + dy;
+      }
+      // Shift on a corner keeps the proportions
+      if (me.shiftKey && h.length === 2) {
+        const byW = w / ratio;
+        if (h.includes("n")) y = el.y + el.height - byW;
+        hh = byW;
+      }
+      if (w < 3) {
+        if (h.includes("w")) x = el.x + el.width - 3;
+        w = 3;
+      }
+      if (hh < 3) {
+        if (h.includes("n")) y = el.y + el.height - 3;
+        hh = 3;
+      }
+      latest = elements.map((o) => (o.id === el.id ? { ...o, x: round(x), y: round(y), width: round(w), height: round(hh) } : o));
+      onChange(latest, false);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      onChange(latest, true);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Delete" || e.key === "Backspace") {
-      if (editingId) return;
-      if (!selectedElementId || !isEditing) return;
-      const updated = elements.filter((el) => el.id !== selectedElementId);
-      onUpdateElements?.(updated);
-      onSelectElement?.(null);
-    }
-    if (e.key === "Escape") {
-      onSelectElement?.(null);
-      setEditingId(null);
-    }
+  const scale = width / 960;
+
+  return (
+    <div
+      ref={wrapRef}
+      className="relative grid h-full w-full place-items-center overflow-hidden"
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) {
+          onSelect(null);
+          onEditingChange(null);
+        }
+      }}
+    >
+      {width > 0 && (
+        <div
+          ref={stageRef}
+          className="relative aspect-video select-none overflow-hidden rounded-[3px] shadow-[0_0_0_1px_rgba(255,255,255,0.08),0_20px_60px_-20px_rgba(0,0,0,0.8)] [container-type:inline-size]"
+          style={{ width, backgroundColor: slide.background || "#000" }}
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) {
+              onSelect(null);
+              onEditingChange(null);
+            }
+          }}
+        >
+          {elements.map((el) => {
+            const selected = el.id === selectedId;
+            const editing = el.id === editingId;
+            return (
+              <div
+                key={el.id}
+                data-element={el.id}
+                className={cn("group absolute", !editing && "cursor-move")}
+                style={boxStyle(el)}
+                onPointerDown={(e) => startMove(e, el)}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  if (el.type === "text") onEditingChange(el.id);
+                  else if (el.type === "image") onPickImage(el.id);
+                }}
+              >
+                {editing && el.type === "text" ? (
+                  <TextEditor el={el} onText={(t) => onChange(elements.map((o) => (o.id === el.id ? { ...o, content: t } : o)), false)} onDone={(t) => {
+                    onChange(elements.map((o) => (o.id === el.id ? { ...o, content: t } : o)), true);
+                    onEditingChange(null);
+                  }} />
+                ) : (
+                  <ElementBody
+                    el={el}
+                    placeholder={
+                      el.type === "text" ? (
+                        <span className="opacity-40">Double-click to type</span>
+                      ) : el.type === "image" ? (
+                        <div className="grid h-full w-full place-items-center rounded-[0.6cqw] border-2 border-dashed border-current/30 text-[1.6cqw]" style={{ color: "rgba(255,255,255,0.45)", borderColor: "rgba(255,255,255,0.25)", backgroundColor: "rgba(255,255,255,0.03)" }}>
+                          <span className="flex flex-col items-center gap-[0.8cqw]">
+                            <ImagePlus className="size-[3.4cqw]" />
+                            Double-click to add a picture
+                          </span>
+                        </div>
+                      ) : null
+                    }
+                  />
+                )}
+
+                {/* Hover and selection outlines (kept 1px whatever the zoom) */}
+                {!selected && !editing && (
+                  <div className="pointer-events-none absolute inset-0 outline outline-1 outline-violet/0 transition-[outline-color] group-hover:outline-violet/60" />
+                )}
+                {(selected || editing) && <div className="pointer-events-none absolute inset-0 outline outline-[1.5px] outline-violet" />}
+                {selected && !editing &&
+                  HANDLES.map((h) => (
+                    <div
+                      key={h}
+                      onPointerDown={(e) => startResize(e, el, h)}
+                      className="absolute z-10 size-[9px] rounded-full border-[1.5px] border-violet bg-white"
+                      style={{
+                        cursor: CURSOR[h],
+                        top: h.includes("n") ? -4.5 : h.includes("s") ? undefined : "calc(50% - 4.5px)",
+                        bottom: h.includes("s") ? -4.5 : undefined,
+                        left: h.includes("w") ? -4.5 : h.includes("e") ? undefined : "calc(50% - 4.5px)",
+                        right: h.includes("e") ? -4.5 : undefined,
+                      }}
+                    />
+                  ))}
+              </div>
+            );
+          })}
+
+          {/* Snap guides */}
+          {guides.x.map((g) => (
+            <div key={`gx${g}`} className="pointer-events-none absolute inset-y-0 w-px bg-[#f472b6]" style={{ left: `${g}%` }} />
+          ))}
+          {guides.y.map((g) => (
+            <div key={`gy${g}`} className="pointer-events-none absolute inset-x-0 h-px bg-[#f472b6]" style={{ top: `${g}%` }} />
+          ))}
+        </div>
+      )}
+      <span className="sr-only">Slide at {Math.round(scale * 100)}%</span>
+    </div>
+  );
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+/** In-place text editing: plain text, styled exactly like the slide shows it. */
+function TextEditor({ el, onText, onDone }: { el: SlideElement; onText: (t: string) => void; onDone: (t: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useRef(false);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    node.innerText = el.content;
+    node.focus();
+    // Select everything so typing replaces placeholder-ish text
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const finish = () => {
+    if (done.current) return;
+    done.current = true;
+    onDone(ref.current?.innerText.replace(/\n$/, "") ?? el.content);
   };
 
   return (
     <div
-      ref={canvasRef}
-      className="relative select-none outline-none"
-      style={{
-        width: `${960 * scale}px`,
-        height: `${540 * scale}px`,
-        backgroundColor: slide.background,
-        borderRadius: "6px",
-        boxShadow: "0 4px 32px rgba(0,0,0,0.3)",
-        overflow: "hidden",
-      }}
-      onClick={handleCanvasClick}
-      onKeyDown={handleKeyDown}
-      tabIndex={0}
+      className="flex h-full w-full cursor-text flex-col overflow-hidden p-[0.6cqw]"
+      style={{ justifyContent: justifyFor(el), backgroundColor: el.backgroundColor || undefined }}
+      onPointerDown={(e) => e.stopPropagation()}
     >
-      {elements.map((el) => {
-        const isSelected = selectedElementId === el.id && isEditing;
-        const isEditingThis = editingId === el.id;
-
-        return (
-          <div
-            key={el.id}
-            className={`absolute group ${isEditing ? "cursor-move" : ""}`}
-            style={{
-              left: `${el.x}%`,
-              top: `${el.y}%`,
-              width: `${el.width}%`,
-              height: `${el.height}%`,
-              opacity: el.opacity ?? 1,
-              transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
-            }}
-            onMouseDown={(e) => handleElementMouseDown(e, el)}
-            onDoubleClick={() => handleDoubleClick(el)}
-          >
-            {/* Selection border */}
-            {isSelected && (
-              <div className="absolute inset-0 border-2 border-primary pointer-events-none z-10" />
-            )}
-
-            {/* Resize handles */}
-            {isSelected && !isEditingThis && (
-              <>
-                {(["nw", "ne", "sw", "se", "n", "s", "e", "w"] as ResizeHandle[]).map(
-                  (handle) => {
-                    const pos: React.CSSProperties = {};
-                    if (handle.includes("n")) pos.top = "-4px";
-                    if (handle.includes("s")) pos.bottom = "-4px";
-                    if (handle.includes("w")) pos.left = "-4px";
-                    if (handle.includes("e")) pos.right = "-4px";
-                    if (handle === "n" || handle === "s") {
-                      pos.left = "50%";
-                      pos.transform = "translateX(-50%)";
-                    }
-                    if (handle === "e" || handle === "w") {
-                      pos.top = "50%";
-                      pos.transform = "translateY(-50%)";
-                    }
-                    return (
-                      <div
-                        key={handle}
-                        className="absolute z-20 h-2 w-2 rounded-full bg-card border-2 border-primary"
-                        style={{ ...pos, cursor: HANDLE_CURSORS[handle] }}
-                        onMouseDown={(e) => handleResizeMouseDown(e, el, handle)}
-                      />
-                    );
-                  }
-                )}
-              </>
-            )}
-
-            {/* Element content */}
-            {el.type === "text" &&
-              (isEditingThis ? (
-                <textarea
-                  value={el.content}
-                  onChange={(e) => handleTextChange(el.id, e.target.value)}
-                  onBlur={() => setEditingId(null)}
-                  autoFocus
-                  className="w-full h-full bg-transparent outline-none resize-none p-2"
-                  style={{
-                    fontSize: `${(el.fontSize || 24) * scale}px`,
-                    fontWeight: el.fontWeight || "normal",
-                    fontFamily: el.fontFamily || "inherit",
-                    textAlign: (el.textAlign as any) || "center",
-                    color: el.color || "#ffffff",
-                    lineHeight: 1.4,
-                  }}
-                />
-              ) : (
-                <div
-                  className="w-full h-full flex items-center overflow-hidden p-2"
-                  style={{
-                    fontSize: `${(el.fontSize || 24) * scale}px`,
-                    fontWeight: el.fontWeight || "normal",
-                    fontFamily: el.fontFamily || "inherit",
-                    textAlign: (el.textAlign as any) || "center",
-                    color: el.color || "#ffffff",
-                    justifyContent:
-                      el.textAlign === "center"
-                        ? "center"
-                        : el.textAlign === "right"
-                          ? "flex-end"
-                          : "flex-start",
-                    lineHeight: 1.4,
-                    whiteSpace: "pre-wrap",
-                    wordBreak: "break-word",
-                  }}
-                >
-                  {el.content || (isEditing ? "Click to edit" : "")}
-                </div>
-              ))}
-
-            {el.type === "image" &&
-              (el.src ? (
-                <img
-                  src={el.src}
-                  alt=""
-                  className="w-full h-full object-contain"
-                  draggable={false}
-                />
-              ) : (
-                <div className="w-full h-full border-2 border-dashed border-white/30 rounded-lg flex items-center justify-center text-white/40 text-xs">
-                  Double-click to set image
-                </div>
-              ))}
-
-            {el.type === "shape" && (
-              <div
-                className="w-full h-full"
-                style={{
-                  backgroundColor: el.backgroundColor || "#7c3aed",
-                  borderRadius: el.borderRadius ? `${el.borderRadius}px` : undefined,
-                  border: el.borderWidth
-                    ? `${el.borderWidth}px solid ${el.borderColor || "#ffffff"}`
-                    : undefined,
-                }}
-              />
-            )}
-          </div>
-        );
-      })}
+      <div
+        ref={ref}
+        contentEditable="plaintext-only"
+        suppressContentEditableWarning
+        role="textbox"
+        aria-multiline
+        aria-label="Slide text"
+        className="min-h-[1em] outline-none"
+        style={textStyle(el)}
+        onInput={(e) => onText(e.currentTarget.innerText)}
+        onBlur={finish}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
+            e.preventDefault();
+            finish();
+          }
+        }}
+      />
     </div>
   );
 }

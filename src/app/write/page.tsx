@@ -1,29 +1,60 @@
 "use client";
 
-import { FileText } from "lucide-react";
-import { ItemLibrary, type LibraryItem } from "@/components/shared/item-library";
+import { FileText, Plus } from "lucide-react";
+import { ItemLibrary, type LibraryItem, type LibraryTemplate } from "@/components/shared/item-library";
+import { DocThumb } from "@/components/docs/doc-thumb";
+import { DOC_TEMPLATES } from "@/components/docs/templates";
+import type { PreviewBlock } from "@/lib/doc-preview";
+
+interface DocItem extends LibraryItem {
+  preview?: PreviewBlock[];
+  words?: number;
+}
+
+const templates: LibraryTemplate[] = DOC_TEMPLATES.map((t) => ({
+  id: t.id,
+  label: t.label,
+  hint: t.hint,
+  body: { title: t.title, ...(t.content ? { content: t.content } : {}) },
+  preview:
+    t.id === "blank" ? (
+      <div className="grid h-full place-items-center bg-[#0e0e11]">
+        <Plus className="size-7 text-violet" />
+      </div>
+    ) : (
+      <DocThumb blocks={t.preview} />
+    ),
+}));
+
+/** Copies a document: its title and everything in it. */
+async function duplicateDoc(item: DocItem): Promise<string> {
+  const res = await fetch(`/api/docs/${item.id}`);
+  if (!res.ok) throw new Error();
+  const doc = await res.json();
+  const made = await fetch("/api/docs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: `Copy of ${doc.title}`, content: doc.content ?? undefined }),
+  });
+  if (!made.ok) throw new Error();
+  return (await made.json()).id;
+}
 
 export default function DocsPage() {
   return (
-    <ItemLibrary<LibraryItem>
+    <ItemLibrary<DocItem>
       app="write"
       title="Documents"
       noun={{ one: "document", many: "documents" }}
       apiBase="/api/docs"
       routeBase="/write"
       newTitle="Untitled Document"
-      emptyHint="Write something new, or import a Word file from inside a document."
+      emptyHint="Write something new, start from a template above, or import a Word file from inside a document."
       icon={<FileText />}
-      preview={() => (
-        <div className="flex h-full flex-col gap-2 bg-[#111114] p-5">
-          <div className="h-2.5 w-2/3 rounded-sm bg-white/15" />
-          <div className="h-1.5 w-full rounded-sm bg-white/[0.07]" />
-          <div className="h-1.5 w-11/12 rounded-sm bg-white/[0.07]" />
-          <div className="h-1.5 w-4/5 rounded-sm bg-white/[0.07]" />
-          <div className="mt-2 h-1.5 w-full rounded-sm bg-white/[0.07]" />
-          <div className="h-1.5 w-3/5 rounded-sm bg-white/[0.07]" />
-        </div>
-      )}
+      templates={templates}
+      duplicate={duplicateDoc}
+      preview={(d) => <DocThumb blocks={d.preview} />}
+      detail={(d) => (d.words ? `${d.words.toLocaleString()} ${d.words === 1 ? "word" : "words"}` : null)}
     />
   );
 }

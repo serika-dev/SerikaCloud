@@ -1,35 +1,74 @@
 "use client";
 
-import { useEditor, EditorContent } from "@tiptap/react";
-import { documentExtensions } from "./extensions";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { EditorToolbar } from "./editor-toolbar";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
+import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import {
   Download,
+  FileDown,
+  Keyboard,
+  ListTree,
+  MoreHorizontal,
+  Printer,
   Upload,
-  Share2,
-  Link as LinkIcon,
-  Link2Off,
-  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { SaveStatus, type SaveState } from "@/components/brand";
+import { SuiteTopBar } from "@/components/layout/suite-top-bar";
+import { SharePopover } from "@/components/shared/share-popover";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { pickImage, uploadImage } from "@/lib/upload-image";
+import { documentExtensions } from "./extensions";
+import { EditorToolbar } from "./editor-toolbar";
+import { BubbleToolbar } from "./bubble-toolbar";
+import { LinkEditor } from "./link-editor";
+import { SlashMenu } from "./slash-menu";
+import { DocOutline } from "./doc-outline";
+import { ShortcutsDialog } from "./shortcuts-dialog";
+import { Hint, Shortcut } from "./tool-button";
 
 interface DocumentEditorProps {
   documentId: string;
+  title: string;
+  onTitleChange: (title: string) => void;
   initialContent: any;
   initialShareId?: string | null;
   onSave: (content: any) => void | Promise<void>;
+  /** A request is on its way to the server. */
+  saving: boolean;
+  /** The last save failed. */
+  saveFailed: boolean;
 }
 
-export function DocumentEditor({ documentId, initialContent, initialShareId, onSave }: DocumentEditorProps) {
+const OUTLINE_PREF = "serika:write:outline";
+
+export function DocumentEditor({
+  documentId,
+  title,
+  onTitleChange,
+  initialContent,
+  initialShareId,
+  onSave,
+  saving,
+  saveFailed,
+}: DocumentEditorProps) {
   const saveTimeout = useRef<ReturnType<typeof setTimeout>>(undefined);
   const importRef = useRef<HTMLInputElement>(null);
-  const [showShareMenu, setShowShareMenu] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null);
   const [shareId, setShareId] = useState<string | null>(initialShareId || null);
-  const [sharingLoading, setShareLoading] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const slashKeyRef = useRef<((e: KeyboardEvent) => boolean) | null>(null);
 
   // Always call the latest onSave (the editor's onUpdate handler is long-lived)
   const onSaveRef = useRef(onSave);
@@ -38,13 +77,15 @@ export function DocumentEditor({ documentId, initialContent, initialShareId, onS
 
   const debouncedSave = useCallback((content: any) => {
     pendingContent.current = content;
+    setDirty(true);
     if (saveTimeout.current) clearTimeout(saveTimeout.current);
     saveTimeout.current = setTimeout(() => {
       saveTimeout.current = undefined;
       const latest = pendingContent.current;
       pendingContent.current = undefined;
+      setDirty(false);
       if (latest !== undefined) onSaveRef.current(latest);
-    }, 1000);
+    }, 800);
   }, []);
 
   // Send any debounced change right away (before export/import/navigation)
@@ -55,6 +96,7 @@ export function DocumentEditor({ documentId, initialContent, initialShareId, onS
     }
     const latest = pendingContent.current;
     pendingContent.current = undefined;
+    setDirty(false);
     return latest !== undefined ? onSaveRef.current(latest) : undefined;
   }, []);
 
@@ -73,13 +115,48 @@ export function DocumentEditor({ documentId, initialContent, initialShareId, onS
     };
   }, [flushSave]);
 
+  // Pictures pasted or dropped into the page are uploaded, then placed
+  const editorRef = useRef<Editor | null>(null);
+  const insertImages = useCallback(async (files: File[], at?: number) => {
+    for (const file of files) {
+      const id = toast.loading(`Uploading ${file.name || "image"}`);
+      try {
+        const src = await uploadImage(file);
+        const ed = editorRef.current;
+        if (!ed) return;
+        const chain = ed.chain().focus();
+        (at !== undefined ? chain.insertContentAt(at, { type: "image", attrs: { src } }) : chain.setImage({ src })).run();
+        toast.dismiss(id);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Upload failed", { id });
+      }
+    }
+  }, []);
+
   const editor = useEditor({
-    extensions: documentExtensions({ placeholder: "Start writing your document..." }),
+    extensions: documentExtensions({ placeholder: "Start writing, or type / for headings, lists, tables and more" }),
     content: initialContent || undefined,
     editorProps: {
       attributes: {
-        class:
-          "prose prose-zinc prose-invert max-w-none focus:outline-none min-h-[calc(100vh-8rem)] px-12 py-12 sm:px-16 md:px-20 lg:px-24",
+        class: "doc-content focus:outline-none",
+        spellcheck: "true",
+        "aria-label": "Document",
+      },
+      handleKeyDown: (_view, event) => slashKeyRef.current?.(event) ?? false,
+      handlePaste: (_view, event) => {
+        const files = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+        if (!files.length) return false;
+        void insertImages(files);
+        return true;
+      },
+      handleDrop: (view, event, _slice, moved) => {
+        if (moved) return false;
+        const files = Array.from(event.dataTransfer?.files ?? []).filter((f) => f.type.startsWith("image/"));
+        if (!files.length) return false;
+        event.preventDefault();
+        const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+        void insertImages(files, pos);
+        return true;
       },
     },
     onUpdate: ({ editor }) => {
@@ -87,17 +164,62 @@ export function DocumentEditor({ documentId, initialContent, initialShareId, onS
     },
     immediatelyRender: false,
   });
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
+
+  useEffect(() => {
+    try {
+      setOutlineOpen(localStorage.getItem(OUTLINE_PREF) === "1" && window.innerWidth >= 1024);
+    } catch {}
+  }, []);
+  const toggleOutline = useCallback(() => {
+    setOutlineOpen((o) => {
+      try {
+        localStorage.setItem(OUTLINE_PREF, o ? "0" : "1");
+      } catch {}
+      return !o;
+    });
+  }, []);
+
+  // Editor-wide shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const k = e.key.toLowerCase();
+      if (k === "s") {
+        e.preventDefault();
+        void Promise.resolve(flushSave()).then(() => toast.success("Saved", { duration: 1200 }));
+      } else if (k === "k" && !e.shiftKey && !e.altKey && editor?.isFocused) {
+        e.preventDefault();
+        setLinkOpen(true);
+      } else if (k === "/") {
+        e.preventDefault();
+        setHelpOpen((o) => !o);
+      } else if (e.altKey && (k === "o" || e.code === "KeyO")) {
+        e.preventDefault();
+        toggleOutline();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editor, flushSave, toggleOutline]);
+
+  const pickAndInsertImage = useCallback(async () => {
+    const file = await pickImage();
+    if (file) await insertImages([file]);
+  }, [insertImages]);
 
   // ─── Export ──────────────────────────────────────────────────────────
   const handleExport = async (format: "sdoc" | "docx") => {
     // Export reads the saved copy, so make sure the latest edits are saved first
     await flushSave();
-    const url = `/api/docs/${documentId}/export?format=${format}`;
     const a = document.createElement("a");
-    a.href = url;
-    a.download = `document.${format}`;
+    a.href = `/api/docs/${documentId}/export?format=${format}`;
+    a.download = `${title || "document"}.${format}`;
     a.click();
-    toast.success(`Exporting as .${format}`);
+    toast.success(`Downloading .${format}`);
   };
 
   // ─── Import ──────────────────────────────────────────────────────────
@@ -106,10 +228,10 @@ export function DocumentEditor({ documentId, initialContent, initialShareId, onS
 
     if (ext === "sdoc") {
       try {
-        const text = await file.text();
-        const data = JSON.parse(text);
+        const data = JSON.parse(await file.text());
         if (data.content && editor) {
           editor.commands.setContent(data.content);
+          debouncedSave(editor.getJSON());
           flushSave();
           toast.success("Imported .sdoc content");
         } else {
@@ -124,63 +246,71 @@ export function DocumentEditor({ documentId, initialContent, initialShareId, onS
     // For .docx, .txt, .md, .html — use server-side import API, then set content
     const form = new FormData();
     form.append("file", file);
+    const id = toast.loading(`Importing ${file.name}`);
     try {
       // parseOnly: convert the file without creating a separate new document
       const res = await fetch("/api/docs/import?parseOnly=1", { method: "POST", body: form });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        toast.error(err.error || "Import failed");
+        toast.error(err.error || "Import failed", { id });
         return;
       }
       const { content } = await res.json();
       if (content && editor) {
         editor.commands.setContent(content);
+        debouncedSave(editor.getJSON());
         flushSave();
-        toast.success(`Imported ${file.name}`);
+        toast.success(`Imported ${file.name}`, { id });
       } else {
-        toast.error("Nothing to import");
+        toast.error("Nothing to import", { id });
       }
     } catch {
-      toast.error("Failed to import file");
+      toast.error("Failed to import file", { id });
     }
   };
 
-  // ─── Share ───────────────────────────────────────────────────────────
-  const handleShare = async () => {
-    setShareLoading(true);
-    try {
-      const res = await fetch(`/api/docs/${documentId}/share`, { method: "POST" });
-      if (!res.ok) throw new Error();
-      const { shareId: newId } = await res.json();
-      setShareId(newId);
-      const url = `${window.location.origin}/view/doc/${newId}`;
-      await navigator.clipboard.writeText(url);
-      toast.success("Share link copied to clipboard!");
-    } catch {
-      toast.error("Failed to create share link");
-    } finally {
-      setShareLoading(false);
-    }
-  };
+  const state: SaveState = saveFailed ? "error" : saving ? "saving" : dirty ? "unsaved" : "saved";
 
-  const handleUnshare = async () => {
-    setShareLoading(true);
-    try {
-      await fetch(`/api/docs/${documentId}/share`, { method: "DELETE" });
-      setShareId(null);
-      toast.success("Share link revoked");
-    } catch {
-      toast.error("Failed to revoke share link");
-    } finally {
-      setShareLoading(false);
-    }
-  };
+  const iconBtn =
+    "grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground data-popup-open:bg-white/[0.06] data-popup-open:text-foreground";
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Document actions bar */}
-      <div className="flex items-center justify-end gap-1.5 px-3 py-1 border-b border-border bg-[#080808] shrink-0">
-        {/* Import */}
+    <div className="flex h-full flex-col print:block print:h-auto">
+      <SuiteTopBar
+        app="write"
+        className="print:hidden"
+        title={
+          <input
+            ref={titleRef}
+            value={title}
+            onChange={(e) => onTitleChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                editor?.commands.focus("start");
+              }
+            }}
+            placeholder="Untitled Document"
+            aria-label="Document title"
+            className="h-9 w-full min-w-0 truncate rounded-md border border-transparent bg-transparent px-2 text-[15px] font-semibold outline-none transition-colors placeholder:text-muted-foreground hover:border-white/[0.08] focus:border-ring focus:bg-white/[0.03]"
+          />
+        }
+        status={<SaveStatus state={state} />}
+      >
+        <TooltipProvider delay={350}>
+          <Hint label="Outline" keys="Mod+Alt+O">
+            <button type="button" onClick={toggleOutline} aria-pressed={outlineOpen} aria-label="Outline" className={cn(iconBtn, "hidden lg:grid", outlineOpen && "bg-white/[0.06] text-foreground")}>
+              <ListTree className="size-4" />
+            </button>
+          </Hint>
+        </TooltipProvider>
+        <SharePopover
+          endpoint={`/api/docs/${documentId}/share`}
+          viewPath="/view/doc/"
+          shareId={shareId}
+          onChange={setShareId}
+          noun="document"
+        />
         <input
           ref={importRef}
           type="file"
@@ -188,119 +318,120 @@ export function DocumentEditor({ documentId, initialContent, initialShareId, onS
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
-            if (file) handleImport(file);
+            if (file) void handleImport(file);
             e.target.value = "";
           }}
         />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="gap-1.5 text-xs h-7"
-          onClick={() => importRef.current?.click()}
-        >
-          <Upload className="h-3.5 w-3.5" />
-          Import
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger aria-label="More" className={iconBtn}>
+            <MoreHorizontal className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" sideOffset={8} className="w-64 p-1.5">
+            <DropdownMenuLabel>File</DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => importRef.current?.click()} className="py-1.5">
+              <Upload className="text-muted-foreground" /> Import a file…
+              <span className="ms-auto text-xs text-muted-foreground">docx, md, txt</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => handleExport("docx")} className="py-1.5">
+              <FileDown className="text-muted-foreground" /> Download as Word (.docx)
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => handleExport("sdoc")} className="py-1.5">
+              <Download className="text-muted-foreground" /> Download as .sdoc
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => window.print()} className="py-1.5">
+              <Printer className="text-muted-foreground" /> Print or save as PDF
+              <Shortcut keys="Mod+P" className="ms-auto opacity-70" />
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => setHelpOpen(true)} className="py-1.5">
+              <Keyboard className="text-muted-foreground" /> Keyboard shortcuts
+              <Shortcut keys="Mod+/" className="ms-auto opacity-70" />
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SuiteTopBar>
 
-        {/* Export dropdown */}
-        <div className="relative group">
-          <Button variant="ghost" size="sm" className="gap-1.5 text-xs h-7">
-            <Download className="h-3.5 w-3.5" />
-            Export
-          </Button>
-          <div className="absolute right-0 top-full mt-1 bg-zinc-900 border border-zinc-800 rounded-lg shadow-lg py-1 min-w-[140px] z-50 hidden group-hover:block">
-            <button
-              onClick={() => handleExport("sdoc")}
-              className="w-full text-left px-3 py-1.5 text-xs hover:bg-zinc-800"
+      {editor ? (
+        <EditorToolbar editor={editor} onLink={() => setLinkOpen(true)} />
+      ) : (
+        <div className="h-11 shrink-0 border-b border-white/[0.06]" />
+      )}
+
+      <div className="flex min-h-0 flex-1 print:block">
+        {outlineOpen && editor && (
+          <div className="hidden lg:flex">
+            <DocOutline editor={editor} onClose={toggleOutline} />
+          </div>
+        )}
+        <div
+          className="doc-scroll min-w-0 flex-1 overflow-y-auto bg-[#070708] print:overflow-visible print:bg-white"
+          onMouseDown={(e) => {
+            // Clicking the grey around the page puts the cursor at the end
+            if (e.target === e.currentTarget && editor) {
+              e.preventDefault();
+              editor.commands.focus("end");
+            }
+          }}
+        >
+          <div className="mx-auto w-full max-w-[880px] sm:px-6 sm:py-10 print:max-w-none print:p-0">
+            <article
+              className="doc-page min-h-[calc(100dvh-7rem)] bg-[#0f0f12] px-5 py-10 sm:min-h-[1056px] sm:rounded-lg sm:border sm:border-white/[0.07] sm:px-16 sm:py-16 md:px-[88px] md:py-[80px] print:min-h-0 print:border-0 print:p-0"
+              onMouseDown={(e) => {
+                if (e.target === e.currentTarget && editor) {
+                  e.preventDefault();
+                  editor.commands.focus("end");
+                }
+              }}
             >
-              Download as .sdoc
-            </button>
-            <button
-              onClick={() => handleExport("docx")}
-              className="w-full text-left px-3 py-1.5 text-xs hover:bg-zinc-800"
-            >
-              Download as .docx
-            </button>
+              <EditorContent editor={editor} />
+            </article>
           </div>
         </div>
-
-        <Separator orientation="vertical" className="h-4" />
-
-        {/* Share */}
-        <div className="relative">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-1.5 text-xs h-7"
-            onClick={() => setShowShareMenu(!showShareMenu)}
-            disabled={sharingLoading}
-          >
-            {sharingLoading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Share2 className="h-3.5 w-3.5" />
-            )}
-            Share
-          </Button>
-          {showShareMenu && (
-            <div className="absolute right-0 top-full mt-1 bg-zinc-900 border border-zinc-800 rounded-lg shadow-lg p-3 min-w-[260px] z-50">
-              {shareId ? (
-                <div className="space-y-2">
-                  <p className="text-xs text-muted-foreground">Anyone with the link can view:</p>
-                  <div className="flex items-center gap-1.5">
-                    <Input
-                      value={`${typeof window !== "undefined" ? window.location.origin : ""}/view/doc/${shareId}`}
-                      readOnly
-                      className="h-7 text-xs flex-1"
-                      onFocus={(e) => e.target.select()}
-                    />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-7 text-xs shrink-0"
-                      onClick={() => {
-                        navigator.clipboard.writeText(`${window.location.origin}/view/doc/${shareId}`);
-                        toast.success("Copied!");
-                      }}
-                    >
-                      <LinkIcon className="h-3 w-3" />
-                    </Button>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="w-full text-xs h-7 text-danger hover:text-danger gap-1"
-                    onClick={() => { handleUnshare(); setShowShareMenu(false); }}
-                  >
-                    <Link2Off className="h-3 w-3" />
-                    Revoke Link
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <p className="text-xs text-muted-foreground">This document is private.</p>
-                  <Button
-                    size="sm"
-                    className="w-full text-xs h-7 gap-1"
-                    onClick={() => { handleShare(); }}
-                  >
-                    <LinkIcon className="h-3 w-3" />
-                    Create Share Link
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
       </div>
 
-      <EditorToolbar editor={editor} />
-      <div className="flex-1 overflow-auto bg-card">
-        {/* Page-style container */}
-        <div className="max-w-[816px] mx-auto my-6 bg-white/[0.04] shadow-lg shadow-zinc-900/50 rounded-sm min-h-[1056px] border border-zinc-800/50">
-          <EditorContent editor={editor} />
-        </div>
-      </div>
+      {editor && <StatusBar editor={editor} />}
+
+      {editor && (
+        <>
+          <BubbleToolbar editor={editor} onLink={() => setLinkOpen(true)} />
+          <LinkEditor editor={editor} open={linkOpen} onClose={() => setLinkOpen(false)} />
+          <SlashMenu editor={editor} keyRef={slashKeyRef} onImage={pickAndInsertImage} />
+        </>
+      )}
+      <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
+    </div>
+  );
+}
+
+/** Words, characters and reading time along the bottom. */
+function StatusBar({ editor }: { editor: Editor }) {
+  const { words, chars, selWords } = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      const count = (t: string) => t.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)?.length ?? 0;
+      const text = e.state.doc.textBetween(0, e.state.doc.content.size, " ", " ");
+      const { from, to, empty } = e.state.selection;
+      return {
+        words: count(text),
+        chars: text.replace(/\s/g, "").length,
+        selWords: empty ? 0 : count(e.state.doc.textBetween(from, to, " ", " ")),
+      };
+    },
+  });
+  const minutes = Math.max(1, Math.round(words / 230));
+  return (
+    <div className="flex h-8 shrink-0 items-center justify-between gap-4 border-t border-white/[0.06] bg-background px-4 text-xs text-muted-foreground tabular-nums print:hidden">
+      <span>
+        {selWords > 0 ? `${selWords.toLocaleString()} of ` : ""}
+        {words.toLocaleString()} {words === 1 ? "word" : "words"}
+        <span className="mx-2 text-white/15">·</span>
+        {chars.toLocaleString()} characters
+        <span className="mx-2 hidden text-white/15 sm:inline">·</span>
+        <span className="hidden sm:inline">{words ? `${minutes} min read` : "Empty"}</span>
+      </span>
+      <span className="hidden md:inline">
+        Type <span className="font-mono text-foreground/80">/</span> for blocks
+      </span>
     </div>
   );
 }

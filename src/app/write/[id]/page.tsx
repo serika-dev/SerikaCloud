@@ -3,11 +3,7 @@
 import { useEffect, useState, useCallback, useRef, use } from "react";
 import { useRouter } from "next/navigation";
 import { SessionProvider } from "next-auth/react";
-import { ArrowLeft, Cloud } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { DocumentEditor } from "@/components/docs/document-editor";
-import { AppSwitcher } from "@/components/shared/app-switcher";
 import { toast } from "sonner";
 
 interface DocumentData {
@@ -23,7 +19,7 @@ function DocEditorPage({ id }: { id: string }) {
   const [doc, setDoc] = useState<DocumentData | null>(null);
   const [title, setTitle] = useState("");
   const [saving, setSaving] = useState(false);
-  const [lastSaved, setLastSaved] = useState<Date | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -35,11 +31,18 @@ function DocEditorPage({ id }: { id: string }) {
       .then((data) => {
         setDoc(data);
         setTitle(data.title);
-        setLastSaved(new Date(data.updatedAt));
       })
-      .catch(() => router.push("/write"))
+      .catch(() => {
+        toast.error("That document isn't available");
+        router.push("/write");
+      })
       .finally(() => setLoading(false));
   }, [id, router]);
+
+  // Keep the tab title in step with the document
+  useEffect(() => {
+    if (doc) document.title = `${title.trim() || "Untitled Document"} | Docs`;
+  }, [doc, title]);
 
   // Edits waiting to be sent; only one PATCH is in flight at a time so an older
   // request can never land after (and overwrite) a newer one.
@@ -59,7 +62,7 @@ function DocEditorPage({ id }: { id: string }) {
             body: JSON.stringify(body),
           });
           if (!res.ok) throw new Error(`Save failed (${res.status})`);
-          setLastSaved(new Date());
+          setSaveFailed(false);
         } catch (err) {
           // Keep the unsaved fields unless newer edits have replaced them
           pendingRef.current = { ...body, ...pendingRef.current };
@@ -78,8 +81,8 @@ function DocEditorPage({ id }: { id: string }) {
       if (!inFlightRef.current) {
         const run: Promise<void> = runSaves()
           .catch(() => {
-            setLastSaved(null);
-            toast.error("Failed to save changes");
+            setSaveFailed(true);
+            toast.error("Couldn't save your changes. They'll be sent with your next edit.");
           })
           .finally(() => {
             if (inFlightRef.current === run) inFlightRef.current = null;
@@ -103,6 +106,7 @@ function DocEditorPage({ id }: { id: string }) {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, []);
 
+  // The save queue sends only the newest title, however fast you type
   const handleTitleChange = (newTitle: string) => {
     setTitle(newTitle);
     save(undefined, newTitle);
@@ -110,8 +114,19 @@ function DocEditorPage({ id }: { id: string }) {
 
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      <div className="flex flex-1 flex-col">
+        <div className="h-14 border-b border-white/[0.06]" />
+        <div className="h-11 border-b border-white/[0.06]" />
+        <div className="flex-1 bg-[#070708] px-6 py-10">
+          <div className="mx-auto h-full max-w-[832px] rounded-lg border border-white/[0.05] bg-[#0f0f12] px-[88px] py-[80px]">
+            <div className="h-9 w-1/2 rounded bg-white/[0.05]" />
+            <div className="mt-8 space-y-3">
+              <div className="h-3.5 w-full rounded bg-white/[0.03]" />
+              <div className="h-3.5 w-11/12 rounded bg-white/[0.03]" />
+              <div className="h-3.5 w-4/5 rounded bg-white/[0.03]" />
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -119,51 +134,17 @@ function DocEditorPage({ id }: { id: string }) {
   if (!doc) return null;
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
-      {/* Top bar */}
-      <header className="flex items-center justify-between border-b border-border px-4 py-2 gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <AppSwitcher current="write" />
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => router.push("/write")}
-            aria-label="Back to documents"
-            className="shrink-0"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
-          <Input
-            value={title}
-            onChange={(e) => handleTitleChange(e.target.value)}
-            className="border-none bg-transparent text-base font-semibold h-8 px-2 focus:bg-white/[0.04] rounded-md max-w-sm"
-            placeholder="Untitled Document"
-          />
-        </div>
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground shrink-0">
-          {saving ? (
-            <>
-              <div className="h-2 w-2 rounded-full bg-warn" />
-              Saving...
-            </>
-          ) : lastSaved ? (
-            <>
-              <Cloud className="h-3 w-3 text-ok" />
-              Saved
-            </>
-          ) : null}
-        </div>
-      </header>
-
-      {/* Editor */}
-      <div className="flex-1 overflow-auto">
-        <DocumentEditor
-          documentId={id}
-          initialContent={doc.content}
-          initialShareId={doc.shareId}
-          onSave={save}
-        />
-      </div>
+    <div className="flex flex-1 flex-col overflow-hidden print:block print:overflow-visible">
+      <DocumentEditor
+        documentId={id}
+        title={title}
+        onTitleChange={handleTitleChange}
+        initialContent={doc.content}
+        initialShareId={doc.shareId}
+        onSave={save}
+        saving={saving}
+        saveFailed={saveFailed}
+      />
     </div>
   );
 }
