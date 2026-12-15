@@ -79,15 +79,26 @@ export async function GET() {
       createdAt: true,
       updatedAt: true,
       shareId: true,
-      content: true,
     },
   });
 
-  // The list shows a short look at each document, not the whole thing
+  // Each card shows the start of its document. Only the first few top-level blocks
+  // leave the database: loading every document whole made the list slow for big libraries.
+  const heads = await prisma
+    .$queryRaw<{ id: string; head: unknown }[]>`
+      SELECT "id", jsonb_path_query_array("content", '$.content[0 to 7]') AS "head"
+      FROM "Document" WHERE "userId" = ${session.user.id}`
+    .catch((err) => {
+      console.error("Failed to load document previews:", err);
+      return [];
+    });
+  const headById = new Map(heads.map((h) => [h.id, h.head]));
+
   return NextResponse.json(
-    documents.map(({ content, ...doc }) => {
-      const { blocks, words } = docPreview(content, 6);
-      return { ...doc, preview: blocks, words };
+    documents.map((doc) => {
+      const head = headById.get(doc.id);
+      const { blocks } = docPreview(Array.isArray(head) ? { type: "doc", content: head } : null, 6);
+      return { ...doc, preview: blocks };
     })
   );
 }

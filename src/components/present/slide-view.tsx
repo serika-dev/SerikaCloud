@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { memo, type CSSProperties, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { SlideElement } from "./types";
 
@@ -103,3 +103,11 @@ export function SlideView({
     </div>
   );
 }
+
+/**
+ * A slide thumbnail that only redraws when its own look changes (not when another slide,
+ * the notes or the title change). Unchanged slides keep the same `elements` array.
+ */
+export const SlideThumb = memo(function SlideThumb({ background, elements }: { background: string; elements: SlideElement[] }) {
+  return <SlideView background={background} elements={elements} />;
+});

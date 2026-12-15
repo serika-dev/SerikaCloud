@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   Circle,
@@ -40,6 +40,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { pickImage, uploadImage } from "@/lib/upload-image";
+import { useMediaQuery, useStableCallback } from "@/lib/use-stable-callback";
 import { Hint, Shortcut, ToolDivider, toolClass } from "@/components/docs/tool-button";
 import { SlideCanvas } from "./slide-canvas";
 import { PresentMode } from "./present-mode";
@@ -57,6 +58,7 @@ interface PresentationEditorProps {
 type Snapshot = { id: string; content: SlideData["content"]; background: string }[];
 
 const HISTORY_LIMIT = 100;
+const NO_ELEMENTS: SlideElement[] = [];
 
 function isTyping(target: EventTarget | null) {
   const t = target as HTMLElement | null;
@@ -77,7 +79,6 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
   const [notesOpen, setNotesOpen] = useState(true);
   const [helpOpen, setHelpOpen] = useState(false);
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
-  const importRef = useRef<HTMLInputElement>(null);
 
   const slides = presentation.slides;
   const activeSlide = slides[activeSlideIndex];
@@ -201,7 +202,6 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
   const undoStack = useRef<Snapshot[]>([]);
   const redoStack = useRef<Snapshot[]>([]);
   const lastPush = useRef<{ key: string; at: number } | null>(null);
-  const gestureBase = useRef<Snapshot | null>(null);
 
   const snapshot = (): Snapshot => presentationRef.current.slides.map((s) => ({ id: s.id, content: s.content, background: s.background }));
   const syncHistoryLen = () => setHistoryLen({ undo: undoStack.current.length, redo: redoStack.current.length });
@@ -270,15 +270,10 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
   };
 
   /** Canvas changes: live while dragging (done=false), one history step and a save when done. */
-  const onCanvasChange = (elements: SlideElement[], done: boolean) => {
-    const slide = presentationRef.current.slides[activeRef.current];
-    if (!slide) return;
-    if (!gestureBase.current) gestureBase.current = snapshot();
-    updateSlide(slide.id, (s) => ({ ...s, content: { ...s.content, elements } }), done);
-    if (done) {
-      pushHistory(gestureBase.current);
-      gestureBase.current = null;
-    }
+  const onCanvasCommit = (slideId: string, elements: SlideElement[]) => {
+    if (!presentationRef.current.slides.some((s) => s.id === slideId)) return;
+    pushHistory();
+    updateSlide(slideId, (s) => ({ ...s, content: { ...s.content, elements } }));
   };
 
   const setElements = (fn: (els: SlideElement[]) => SlideElement[], key?: string) => {
@@ -664,9 +659,68 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
   const saveState: SaveState = saveFailed ? "error" : savingCount > 0 ? "saving" : "saved";
   const notes = activeSlide?.notes ?? "";
 
-  const sorterProps = useMemo(
-    () => ({ slides, activeIndex: activeSlideIndex, theme }),
-    [slides, activeSlideIndex, theme],
+  // Handlers for the memoised canvas, sorter and format panel keep one identity, so
+  // typing in the title or the notes doesn't redraw them.
+  const wide = useMediaQuery("(min-width: 768px)");
+  const stable = {
+    selectSlide: useStableCallback((i: number) => {
+      setActiveSlideIndex(i);
+      setSelectedElementId(null);
+      setEditingId(null);
+    }),
+    moveSlide: useStableCallback(moveSlide),
+    duplicateSlide: useStableCallback(duplicateSlide),
+    deleteSlide: useStableCallback((i: number) => void deleteSlide(i)),
+    addSlide: useStableCallback((l: string) => void addSlide(l)),
+    selectElement: useStableCallback((id: string | null) => {
+      setSelectedElementId(id);
+      if (id !== editingId) setEditingId(null);
+    }),
+    commit: useStableCallback(onCanvasCommit),
+    pickImage: useStableCallback((id: string) => void replaceImage(id)),
+    element: useStableCallback(updateSelected),
+    deleteElement: useStableCallback(deleteSelected),
+    duplicateElement: useStableCallback(duplicateSelected),
+    arrange: useStableCallback(arrange),
+    align: useStableCallback(align),
+    background: useStableCallback(setBackground),
+    theme: useStableCallback(applyTheme),
+    replaceImage: useStableCallback(() => selectedElement && void replaceImage(selectedElement.id)),
+    importFile: useStableCallback((file: File) => void handleImport(file)),
+    exportFile: useStableCallback(handleExport),
+    help: useStableCallback(() => setHelpOpen(true)),
+    present: useStableCallback((from: "start" | "here") => setPresenting(from === "start" ? 0 : activeRef.current)),
+    undo: useStableCallback(undo),
+    redo: useStableCallback(redo),
+    addElement: useStableCallback(addElement),
+    insertImage: useStableCallback(() => void insertImage()),
+    toggleNotes: useStableCallback(() => setNotesOpen((o) => !o)),
+    toggleInspector: useStableCallback(() => setInspectorOpen((o) => !o)),
+  };
+
+  // Notes are saved a moment after typing stops (and on blur)
+  const notesTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const saveNotesSoon = (slideId: string) => {
+    clearTimeout(notesTimer.current);
+    notesTimer.current = setTimeout(() => {
+      const latest = presentationRef.current.slides.find((s) => s.id === slideId);
+      if (latest) saveSlide(latest);
+    }, 700);
+  };
+  useEffect(() => () => clearTimeout(notesTimer.current), []);
+
+  const sorter = (orientation: "vertical" | "horizontal") => (
+    <SlideSorter
+      slides={slides}
+      activeIndex={activeSlideIndex}
+      theme={theme}
+      orientation={orientation}
+      onSelect={stable.selectSlide}
+      onMove={stable.moveSlide}
+      onDuplicate={stable.duplicateSlide}
+      onDelete={stable.deleteSlide}
+      onAdd={stable.addSlide}
+    />
   );
 
   if (presenting !== null) {
@@ -681,9 +735,6 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
       />
     );
   }
-
-  const roundBtn =
-    "grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground disabled:opacity-30 data-popup-open:bg-white/[0.06] data-popup-open:text-foreground";
 
   return (
     <TooltipProvider delay={350}>
@@ -702,194 +753,51 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
           }
           status={<SaveStatus state={saveState} />}
         >
-          <SharePopover endpoint={`/api/present/${presentation.id}/share`} viewPath="/view/slides/" shareId={shareId} onChange={setShareId} noun="presentation" />
-          <input
-            ref={importRef}
-            type="file"
-            accept=".sppt"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void handleImport(file);
-              e.target.value = "";
-            }}
+          <TopActions
+            presentationId={presentation.id}
+            shareId={shareId}
+            onShareChange={setShareId}
+            onImport={stable.importFile}
+            onExport={stable.exportFile}
+            onHelp={stable.help}
+            onPresent={stable.present}
           />
-          <DropdownMenu>
-            <DropdownMenuTrigger aria-label="More" className={roundBtn}>
-              <MoreHorizontal className="size-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={8} className="w-64 p-1.5">
-              <DropdownMenuLabel>File</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => importRef.current?.click()} className="py-1.5">
-                <Upload className="text-muted-foreground" /> Import slides (.sppt)…
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleExport("pptx")} className="py-1.5">
-                <FileDown className="text-muted-foreground" /> Download as PowerPoint (.pptx)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleExport("sppt")} className="py-1.5">
-                <Download className="text-muted-foreground" /> Download as .sppt
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => setHelpOpen(true)} className="py-1.5">
-                <Keyboard className="text-muted-foreground" /> Keyboard shortcuts
-                <Shortcut keys="Mod+/" className="ms-auto opacity-70" />
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <div className="flex items-center">
-            <Hint label="Present from this slide" keys="Shift+F5">
-              <Button onClick={() => setPresenting(activeSlideIndex)} className="h-8 rounded-s-full rounded-e-none ps-3 pe-2.5">
-                <Play className="size-3.5 fill-current" />
-                <span className="hidden sm:inline">Present</span>
-              </Button>
-            </Hint>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                aria-label="Present options"
-                render={<Button className="h-8 rounded-s-none rounded-e-full border-s border-black/20 px-1.5" />}
-              >
-                <ChevronDown className="size-3.5" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sideOffset={8} className="w-56 p-1.5">
-                <DropdownMenuItem onClick={() => setPresenting(0)} className="py-1.5">
-                  <Play className="text-muted-foreground" /> From the beginning
-                  <Shortcut keys="F5" className="ms-auto opacity-70" />
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setPresenting(activeSlideIndex)} className="py-1.5">
-                  <Play className="text-muted-foreground" /> From this slide
-                  <Shortcut keys="Shift+F5" className="ms-auto opacity-70" />
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
         </SuiteTopBar>
 
-        {/* Toolbar */}
-        <div role="toolbar" aria-label="Slide tools" className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-white/[0.06] px-2 scrollbar-none sm:px-3">
-          <Hint label="Undo" keys="Mod+Z">
-            <button type="button" aria-label="Undo" disabled={!historyLen.undo} onClick={undo} className={toolClass()}>
-              <Undo2 />
-            </button>
-          </Hint>
-          <Hint label="Redo" keys="Mod+Shift+Z">
-            <button type="button" aria-label="Redo" disabled={!historyLen.redo} onClick={redo} className={toolClass()}>
-              <Redo2 />
-            </button>
-          </Hint>
-          <ToolDivider />
-          <LayoutPicker theme={theme} onPick={addSlide} side="bottom" align="start">
-            <button type="button" className={cn(toolClass(), "gap-1.5 px-2 data-popup-open:bg-white/[0.06]")}>
-              <Plus />
-              <span className="text-sm">Slide</span>
-            </button>
-          </LayoutPicker>
-          <ToolDivider />
-          <Hint label="Text box">
-            <button type="button" aria-label="Text box" onClick={() => addElement("text")} className={cn(toolClass(), "gap-1.5 px-2")}>
-              <Type />
-              <span className="hidden text-sm md:inline">Text</span>
-            </button>
-          </Hint>
-          <DropdownMenu>
-            <Hint label="Shape">
-              <DropdownMenuTrigger className={cn(toolClass(), "gap-1 px-2 data-popup-open:bg-white/[0.06]")}>
-                <Square />
-                <span className="hidden text-sm md:inline">Shape</span>
-                <ChevronDown className="!size-3 opacity-50" />
-              </DropdownMenuTrigger>
-            </Hint>
-            <DropdownMenuContent className="w-48 p-1.5">
-              <DropdownMenuItem onClick={() => addElement("rect")}>
-                <Square className="text-muted-foreground" /> Rectangle
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => addElement("rounded")}>
-                <Square className="rounded text-muted-foreground" /> Rounded rectangle
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => addElement("circle")}>
-                <Circle className="text-muted-foreground" /> Circle
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => addElement("line")}>
-                <Minus className="text-muted-foreground" /> Line
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Hint label="Picture">
-            <button type="button" aria-label="Picture" onClick={insertImage} className={cn(toolClass(), "gap-1.5 px-2")}>
-              <ImagePlus />
-              <span className="hidden text-sm md:inline">Picture</span>
-            </button>
-          </Hint>
-          <ToolDivider />
-          <Popover>
-            <Hint label="Theme">
-              <PopoverTrigger className={cn(toolClass(), "gap-1.5 px-2 data-popup-open:bg-white/[0.06]")}>
-                <Palette />
-                <span className="hidden text-sm md:inline">{theme.name}</span>
-              </PopoverTrigger>
-            </Hint>
-            <PopoverContent align="start" className="w-[22rem] gap-3 p-3">
-              <div>
-                <p className="text-sm font-semibold">Theme</p>
-                <p className="text-xs text-muted-foreground">Recolours every slide. Undo puts it back.</p>
-              </div>
-              <div className="grid grid-cols-4 gap-2">
-                {THEMES.map((t) => (
-                  <button key={t.id} type="button" onClick={() => applyTheme(t)} className="group text-left">
-                    <div className={cn("overflow-hidden rounded border transition-colors", t.id === theme.id ? "border-violet" : "border-white/10 group-hover:border-white/30")}>
-                      <ThemeSwatch theme={t} />
-                    </div>
-                    <p className={cn("mt-1 truncate text-[11px]", t.id === theme.id ? "text-foreground" : "text-muted-foreground")}>{t.name}</p>
-                  </button>
-                ))}
-              </div>
-            </PopoverContent>
-          </Popover>
-          <div className="ms-auto flex items-center gap-0.5 ps-2">
-            <Hint label="Speaker notes">
-              <button type="button" aria-label="Speaker notes" aria-pressed={notesOpen} onClick={() => setNotesOpen((o) => !o)} className={toolClass(notesOpen)}>
-                <NotebookText />
-              </button>
-            </Hint>
-            <Hint label="Format panel">
-              <button type="button" aria-label="Format panel" aria-pressed={inspectorOpen} onClick={() => setInspectorOpen((o) => !o)} className={toolClass(inspectorOpen)}>
-                <PanelRight />
-              </button>
-            </Hint>
-          </div>
-        </div>
+        <SlideToolbar
+          canUndo={historyLen.undo > 0}
+          canRedo={historyLen.redo > 0}
+          theme={theme}
+          notesOpen={notesOpen}
+          inspectorOpen={inspectorOpen}
+          onUndo={stable.undo}
+          onRedo={stable.redo}
+          onAddSlide={stable.addSlide}
+          onAddElement={stable.addElement}
+          onPicture={stable.insertImage}
+          onTheme={stable.theme}
+          onToggleNotes={stable.toggleNotes}
+          onToggleInspector={stable.toggleInspector}
+        />
 
         <div className="relative flex min-h-0 flex-1">
           {/* Slides, beside the canvas on wide screens */}
-          <aside className="hidden w-52 shrink-0 border-e border-white/[0.06] md:block xl:w-60">
-            <SlideSorter
-              {...sorterProps}
-              orientation="vertical"
-              onSelect={(i) => {
-                setActiveSlideIndex(i);
-                setSelectedElementId(null);
-                setEditingId(null);
-              }}
-              onMove={moveSlide}
-              onDuplicate={duplicateSlide}
-              onDelete={(i) => void deleteSlide(i)}
-              onAdd={(l) => void addSlide(l)}
-            />
-          </aside>
+          {wide && <aside className="w-52 shrink-0 border-e border-white/[0.06] xl:w-60">{sorter("vertical")}</aside>}
 
           <section className="flex min-w-0 flex-1 flex-col bg-[#070708]">
             <div className="relative min-h-0 flex-1">
               {activeSlide ? (
                 <SlideCanvas
-                  slide={activeSlide}
+                  key={activeSlide.id}
+                  slideId={activeSlide.id}
+                  background={activeSlide.background}
+                  elements={activeSlide.content?.elements ?? NO_ELEMENTS}
                   selectedId={selectedElementId}
-                  onSelect={(id) => {
-                    setSelectedElementId(id);
-                    if (id !== editingId) setEditingId(null);
-                  }}
-                  onChange={onCanvasChange}
+                  onSelect={stable.selectElement}
+                  onCommit={stable.commit}
                   editingId={editingId}
                   onEditingChange={setEditingId}
-                  onPickImage={(id) => void replaceImage(id)}
+                  onPickImage={stable.pickImage}
                 />
               ) : (
                 <div className="grid h-full place-items-center">
@@ -904,21 +812,7 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
             </div>
 
             {/* Slides as a strip on small screens */}
-            <div className="h-20 shrink-0 border-t border-white/[0.06] bg-background md:hidden">
-              <SlideSorter
-                {...sorterProps}
-                orientation="horizontal"
-                onSelect={(i) => {
-                  setActiveSlideIndex(i);
-                  setSelectedElementId(null);
-                  setEditingId(null);
-                }}
-                onMove={moveSlide}
-                onDuplicate={duplicateSlide}
-                onDelete={(i) => void deleteSlide(i)}
-                onAdd={(l) => void addSlide(l)}
-              />
-            </div>
+            {!wide && <div className="h-20 shrink-0 border-t border-white/[0.06] bg-background">{sorter("horizontal")}</div>}
 
             {notesOpen && activeSlide && (
               <div className="shrink-0 border-t border-white/[0.06] bg-background">
@@ -927,8 +821,10 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
                   onChange={(e) => {
                     const value = e.target.value;
                     updateSlide(activeSlide.id, (s) => ({ ...s, notes: value }), false);
+                    saveNotesSoon(activeSlide.id);
                   }}
                   onBlur={() => {
+                    clearTimeout(notesTimer.current);
                     const latest = presentationRef.current.slides.find((s) => s.id === activeSlide.id);
                     if (latest) saveSlide(latest);
                   }}
@@ -944,17 +840,17 @@ export function PresentationEditor({ presentation, onUpdate }: PresentationEdito
           {inspectorOpen && activeSlide && (
             <aside className="absolute inset-y-0 right-0 z-30 w-72 shrink-0 border-s border-white/[0.06] bg-background shadow-2xl shadow-black/60 xl:static xl:shadow-none">
               <Inspector
-                slide={activeSlide}
+                background={activeSlide.background}
                 element={selectedElement}
                 theme={theme}
-                onElement={updateSelected}
-                onDelete={deleteSelected}
-                onDuplicate={duplicateSelected}
-                onArrange={arrange}
-                onAlign={align}
-                onBackground={setBackground}
-                onTheme={applyTheme}
-                onReplaceImage={() => selectedElement && void replaceImage(selectedElement.id)}
+                onElement={stable.element}
+                onDelete={stable.deleteElement}
+                onDuplicate={stable.duplicateElement}
+                onArrange={stable.arrange}
+                onAlign={stable.align}
+                onBackground={stable.background}
+                onTheme={stable.theme}
+                onReplaceImage={stable.replaceImage}
               />
             </aside>
           )}
@@ -1029,3 +925,219 @@ function PresentShortcuts({ open, onOpenChange }: { open: boolean; onOpenChange:
     </Dialog>
   );
 }
+
+const roundBtn =
+  "grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground disabled:opacity-30 data-popup-open:bg-white/[0.06] data-popup-open:text-foreground";
+
+/** Share, file menu and Present, on the end of the top bar. Memoised: typing elsewhere doesn't redraw it. */
+const TopActions = memo(function TopActions({
+  presentationId,
+  shareId,
+  onShareChange,
+  onImport,
+  onExport,
+  onHelp,
+  onPresent,
+}: {
+  presentationId: string;
+  shareId: string | null;
+  onShareChange: (id: string | null) => void;
+  onImport: (file: File) => void;
+  onExport: (format: "sppt" | "pptx") => void;
+  onHelp: () => void;
+  onPresent: (from: "start" | "here") => void;
+}) {
+  const importRef = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <SharePopover endpoint={`/api/present/${presentationId}/share`} viewPath="/view/slides/" shareId={shareId} onChange={onShareChange} noun="presentation" />
+      <input
+        ref={importRef}
+        type="file"
+        accept=".sppt"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) onImport(file);
+          e.target.value = "";
+        }}
+      />
+      <DropdownMenu>
+        <DropdownMenuTrigger aria-label="More" className={roundBtn}>
+          <MoreHorizontal className="size-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" sideOffset={8} className="w-64 p-1.5">
+          <DropdownMenuLabel>File</DropdownMenuLabel>
+          <DropdownMenuItem onClick={() => importRef.current?.click()} className="py-1.5">
+            <Upload className="text-muted-foreground" /> Import slides (.sppt)…
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onExport("pptx")} className="py-1.5">
+            <FileDown className="text-muted-foreground" /> Download as PowerPoint (.pptx)
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onExport("sppt")} className="py-1.5">
+            <Download className="text-muted-foreground" /> Download as .sppt
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={onHelp} className="py-1.5">
+            <Keyboard className="text-muted-foreground" /> Keyboard shortcuts
+            <Shortcut keys="Mod+/" className="ms-auto opacity-70" />
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <div className="flex items-center">
+        <Hint label="Present from this slide" keys="Shift+F5">
+          <Button onClick={() => onPresent("here")} className="h-8 rounded-s-full rounded-e-none ps-3 pe-2.5">
+            <Play className="size-3.5 fill-current" />
+            <span className="hidden sm:inline">Present</span>
+          </Button>
+        </Hint>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label="Present options"
+            render={<Button className="h-8 rounded-s-none rounded-e-full border-s border-black/20 px-1.5" />}
+          >
+            <ChevronDown className="size-3.5" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" sideOffset={8} className="w-56 p-1.5">
+            <DropdownMenuItem onClick={() => onPresent("start")} className="py-1.5">
+              <Play className="text-muted-foreground" /> From the beginning
+              <Shortcut keys="F5" className="ms-auto opacity-70" />
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onPresent("here")} className="py-1.5">
+              <Play className="text-muted-foreground" /> From this slide
+              <Shortcut keys="Shift+F5" className="ms-auto opacity-70" />
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </>
+  );
+});
+
+type ElementKind = "text" | "title" | "rect" | "rounded" | "circle" | "line" | "image";
+
+/** Undo/redo, new slide, insert, theme and panel toggles. Memoised like TopActions. */
+const SlideToolbar = memo(function SlideToolbar({
+  canUndo,
+  canRedo,
+  theme,
+  notesOpen,
+  inspectorOpen,
+  onUndo,
+  onRedo,
+  onAddSlide,
+  onAddElement,
+  onPicture,
+  onTheme,
+  onToggleNotes,
+  onToggleInspector,
+}: {
+  canUndo: boolean;
+  canRedo: boolean;
+  theme: SlideTheme;
+  notesOpen: boolean;
+  inspectorOpen: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  onAddSlide: (layoutId: string) => void;
+  onAddElement: (kind: ElementKind) => void;
+  onPicture: () => void;
+  onTheme: (t: SlideTheme) => void;
+  onToggleNotes: () => void;
+  onToggleInspector: () => void;
+}) {
+  return (
+            <div role="toolbar" aria-label="Slide tools" className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-white/[0.06] px-2 scrollbar-none sm:px-3">
+      <Hint label="Undo" keys="Mod+Z">
+        <button type="button" aria-label="Undo" disabled={!canUndo} onClick={onUndo} className={toolClass()}>
+          <Undo2 />
+        </button>
+      </Hint>
+      <Hint label="Redo" keys="Mod+Shift+Z">
+        <button type="button" aria-label="Redo" disabled={!canRedo} onClick={onRedo} className={toolClass()}>
+          <Redo2 />
+        </button>
+      </Hint>
+      <ToolDivider />
+      <LayoutPicker theme={theme} onPick={onAddSlide} side="bottom" align="start">
+        <button type="button" className={cn(toolClass(), "gap-1.5 px-2 data-popup-open:bg-white/[0.06]")}>
+          <Plus />
+          <span className="text-sm">Slide</span>
+        </button>
+      </LayoutPicker>
+      <ToolDivider />
+      <Hint label="Text box">
+        <button type="button" aria-label="Text box" onClick={() => onAddElement("text")} className={cn(toolClass(), "gap-1.5 px-2")}>
+          <Type />
+          <span className="hidden text-sm md:inline">Text</span>
+        </button>
+      </Hint>
+      <DropdownMenu>
+        <Hint label="Shape">
+          <DropdownMenuTrigger className={cn(toolClass(), "gap-1 px-2 data-popup-open:bg-white/[0.06]")}>
+            <Square />
+            <span className="hidden text-sm md:inline">Shape</span>
+            <ChevronDown className="!size-3 opacity-50" />
+          </DropdownMenuTrigger>
+        </Hint>
+        <DropdownMenuContent className="w-48 p-1.5">
+          <DropdownMenuItem onClick={() => onAddElement("rect")}>
+            <Square className="text-muted-foreground" /> Rectangle
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onAddElement("rounded")}>
+            <Square className="rounded text-muted-foreground" /> Rounded rectangle
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onAddElement("circle")}>
+            <Circle className="text-muted-foreground" /> Circle
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onAddElement("line")}>
+            <Minus className="text-muted-foreground" /> Line
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Hint label="Picture">
+        <button type="button" aria-label="Picture" onClick={onPicture} className={cn(toolClass(), "gap-1.5 px-2")}>
+          <ImagePlus />
+          <span className="hidden text-sm md:inline">Picture</span>
+        </button>
+      </Hint>
+      <ToolDivider />
+      <Popover>
+        <Hint label="Theme">
+          <PopoverTrigger className={cn(toolClass(), "gap-1.5 px-2 data-popup-open:bg-white/[0.06]")}>
+            <Palette />
+            <span className="hidden text-sm md:inline">{theme.name}</span>
+          </PopoverTrigger>
+        </Hint>
+        <PopoverContent align="start" className="w-[22rem] gap-3 p-3">
+          <div>
+            <p className="text-sm font-semibold">Theme</p>
+            <p className="text-xs text-muted-foreground">Recolours every slide. Undo puts it back.</p>
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            {THEMES.map((t) => (
+              <button key={t.id} type="button" onClick={() => onTheme(t)} className="group text-left">
+                <div className={cn("overflow-hidden rounded border transition-colors", t.id === theme.id ? "border-violet" : "border-white/10 group-hover:border-white/30")}>
+                  <ThemeSwatch theme={t} />
+                </div>
+                <p className={cn("mt-1 truncate text-[11px]", t.id === theme.id ? "text-foreground" : "text-muted-foreground")}>{t.name}</p>
+              </button>
+            ))}
+          </div>
+        </PopoverContent>
+      </Popover>
+      <div className="ms-auto flex items-center gap-0.5 ps-2">
+        <Hint label="Speaker notes">
+          <button type="button" aria-label="Speaker notes" aria-pressed={notesOpen} onClick={onToggleNotes} className={toolClass(notesOpen)}>
+            <NotebookText />
+          </button>
+        </Hint>
+        <Hint label="Format panel">
+          <button type="button" aria-label="Format panel" aria-pressed={inspectorOpen} onClick={onToggleInspector} className={toolClass(inspectorOpen)}>
+            <PanelRight />
+          </button>
+        </Hint>
+      </div>
+    </div>
+  );
+});

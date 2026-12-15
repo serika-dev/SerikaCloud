@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Copy, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import {
   DropdownMenu,
@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { SlideView } from "./slide-view";
+import { SlideThumb, SlideView } from "./slide-view";
 import { LAYOUTS, buildLayout, type SlideTheme } from "./themes";
 import type { SlideData } from "./types";
 
@@ -56,7 +56,7 @@ export function LayoutPicker({ theme, onPick, children, side = "right", align = 
  * Every slide as a thumbnail. Click to open one, drag to reorder, the menu for the rest.
  * Vertical beside the canvas on wide screens, a strip under it on small ones.
  */
-export function SlideSorter({
+export const SlideSorter = memo(function SlideSorter({
   slides,
   activeIndex,
   theme,
@@ -166,7 +166,7 @@ export function SlideSorter({
                   active ? "ring-2 ring-violet" : "ring-1 ring-white/10 hover:ring-white/30 focus-visible:ring-2 focus-visible:ring-violet/70",
                 )}
               >
-                <SlideView background={slide.background} elements={slide.content?.elements ?? []} />
+                <SlideThumb background={slide.background} elements={slide.content?.elements ?? EMPTY} />
                 {!vertical && <span className="absolute bottom-0.5 left-1 text-[10px] font-semibold text-white/70 mix-blend-difference">{i + 1}</span>}
               </button>
               <div className={cn("absolute top-1 opacity-0 transition-opacity group-hover:opacity-100 has-[[data-popup-open]]:opacity-100", vertical ? "right-1" : "right-1")}>
@@ -198,7 +198,9 @@ export function SlideSorter({
       <div className={cn("shrink-0", vertical ? "border-t border-white/[0.06] p-3" : "border-s border-white/[0.06] py-2 pe-3 ps-2")}>{addButton}</div>
     </div>
   );
-}
+});
+
+const EMPTY: never[] = [];
 
 function DropLine({ vertical, edge }: { vertical: boolean; edge: "before" | "after" }) {
   return (

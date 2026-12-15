@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import {
   Download,
   FileDown,
@@ -64,7 +64,14 @@ export function DocumentEditor({
   const importRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const [shareId, setShareId] = useState<string | null>(initialShareId || null);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirtyState] = useState(false);
+  // Only touch React state when "dirty" actually flips, not on every keystroke
+  const dirtyRef = useRef(false);
+  const setDirty = useCallback((v: boolean) => {
+    if (dirtyRef.current === v) return;
+    dirtyRef.current = v;
+    setDirtyState(v);
+  }, []);
   const [linkOpen, setLinkOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
@@ -86,7 +93,7 @@ export function DocumentEditor({
       setDirty(false);
       if (latest !== undefined) onSaveRef.current(latest);
     }, 800);
-  }, []);
+  }, [setDirty]);
 
   // Send any debounced change right away (before export/import/navigation)
   const flushSave = useCallback(() => {
@@ -98,7 +105,7 @@ export function DocumentEditor({
     pendingContent.current = undefined;
     setDirty(false);
     return latest !== undefined ? onSaveRef.current(latest) : undefined;
-  }, []);
+  }, [setDirty]);
 
   // Don't lose the last second of typing when leaving the page
   useEffect(() => {
@@ -133,10 +140,10 @@ export function DocumentEditor({
     }
   }, []);
 
-  const editor = useEditor({
-    extensions: documentExtensions({ placeholder: "Start writing, or type / for headings, lists, tables and more" }),
-    content: initialContent || undefined,
-    editorProps: {
+  // Built once: TipTap calls editor.setOptions() whenever these differ between renders
+  const extensions = useMemo(() => documentExtensions({ placeholder: "Start writing, or type / for headings, lists, tables and more" }), []);
+  const editorProps = useMemo(
+    () => ({
       attributes: {
         class: "doc-content focus:outline-none",
         spellcheck: "true",
@@ -158,7 +165,14 @@ export function DocumentEditor({
         void insertImages(files, pos);
         return true;
       },
-    },
+    }) satisfies NonNullable<Parameters<typeof useEditor>[0]>["editorProps"],
+    [insertImages],
+  );
+
+  const editor = useEditor({
+    extensions,
+    content: initialContent || undefined,
+    editorProps,
     onUpdate: ({ editor }) => {
       debouncedSave(editor.getJSON());
     },
@@ -269,6 +283,9 @@ export function DocumentEditor({
     }
   };
 
+  const openLink = useCallback(() => setLinkOpen(true), []);
+  const closeLink = useCallback(() => setLinkOpen(false), []);
+
   const state: SaveState = saveFailed ? "error" : saving ? "saving" : dirty ? "unsaved" : "saved";
 
   const iconBtn =
@@ -352,7 +369,7 @@ export function DocumentEditor({
       </SuiteTopBar>
 
       {editor ? (
-        <EditorToolbar editor={editor} onLink={() => setLinkOpen(true)} />
+        <EditorToolbar editor={editor} onLink={openLink} />
       ) : (
         <div className="h-11 shrink-0 border-b border-white/[0.06]" />
       )}
@@ -393,8 +410,8 @@ export function DocumentEditor({
 
       {editor && (
         <>
-          <BubbleToolbar editor={editor} onLink={() => setLinkOpen(true)} />
-          <LinkEditor editor={editor} open={linkOpen} onClose={() => setLinkOpen(false)} />
+          <BubbleToolbar editor={editor} onLink={openLink} />
+          <LinkEditor editor={editor} open={linkOpen} onClose={closeLink} />
           <SlashMenu editor={editor} keyRef={slashKeyRef} onImage={pickAndInsertImage} />
         </>
       )}
@@ -403,21 +420,43 @@ export function DocumentEditor({
   );
 }
 
-/** Words, characters and reading time along the bottom. */
-function StatusBar({ editor }: { editor: Editor }) {
-  const { words, chars, selWords } = useEditorState({
-    editor,
-    selector: ({ editor: e }) => {
-      const count = (t: string) => t.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)?.length ?? 0;
-      const text = e.state.doc.textBetween(0, e.state.doc.content.size, " ", " ");
-      const { from, to, empty } = e.state.selection;
-      return {
-        words: count(text),
+/**
+ * Words, characters and reading time along the bottom. Counted a moment after typing
+ * pauses (counting a long document on every keystroke made typing lag).
+ */
+const StatusBar = memo(function StatusBar({ editor }: { editor: Editor }) {
+  const [counts, setCounts] = useState({ words: 0, chars: 0, selWords: 0 });
+
+  useEffect(() => {
+    const words = (t: string) => t.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)?.length ?? 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const count = () => {
+      timer = undefined;
+      if (editor.isDestroyed) return;
+      const { doc, selection } = editor.state;
+      const text = doc.textBetween(0, doc.content.size, " ", " ");
+      const next = {
+        words: words(text),
         chars: text.replace(/\s/g, "").length,
-        selWords: empty ? 0 : count(e.state.doc.textBetween(from, to, " ", " ")),
+        selWords: selection.empty ? 0 : words(doc.textBetween(selection.from, selection.to, " ", " ")),
       };
-    },
-  });
+      setCounts((c) => (c.words === next.words && c.chars === next.chars && c.selWords === next.selWords ? c : next));
+    };
+    const soon = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(count, 300);
+    };
+    count();
+    editor.on("update", soon);
+    editor.on("selectionUpdate", soon);
+    return () => {
+      if (timer) clearTimeout(timer);
+      editor.off("update", soon);
+      editor.off("selectionUpdate", soon);
+    };
+  }, [editor]);
+
+  const { words, chars, selWords } = counts;
   const minutes = Math.max(1, Math.round(words / 230));
   return (
     <div className="flex h-8 shrink-0 items-center justify-between gap-4 border-t border-white/[0.06] bg-background px-4 text-xs text-muted-foreground tabular-nums print:hidden">
@@ -434,4 +473,4 @@ function StatusBar({ editor }: { editor: Editor }) {
       </span>
     </div>
   );
-}
+});

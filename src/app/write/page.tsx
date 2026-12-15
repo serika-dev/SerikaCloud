@@ -8,7 +8,6 @@ import type { PreviewBlock } from "@/lib/doc-preview";
 
 interface DocItem extends LibraryItem {
   preview?: PreviewBlock[];
-  words?: number;
 }
 
 const templates: LibraryTemplate[] = DOC_TEMPLATES.map((t) => ({
@@ -54,7 +53,6 @@ export default function DocsPage() {
       templates={templates}
       duplicate={duplicateDoc}
       preview={(d) => <DocThumb blocks={d.preview} />}
-      detail={(d) => (d.words ? `${d.words.toLocaleString()} ${d.words === 1 ? "word" : "words"}` : null)}
     />
   );
 }

@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ImagePlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { boxStyle, ElementBody, justifyFor, textStyle } from "./slide-view";
-import type { SlideData, SlideElement } from "./types";
+import type { SlideElement } from "./types";
 
 export type { SlideData, SlideElement } from "./types";
 
@@ -40,22 +40,28 @@ function snapAxis(edges: number[], targets: number[]): { delta: number; line: nu
  * (snapping to the slide's centre and edges and to other elements), drag the handles to
  * resize (Shift keeps the shape), double-click text to type and pictures to replace them.
  *
- * `onChange(elements, done)` runs while dragging with done=false (draw only) and once
- * more with done=true when the gesture ends (save it).
+ * Gestures (dragging, resizing, typing) are drawn from a local draft, so only the
+ * canvas redraws while they run; `onCommit` gets the result once, when they end.
+ * Give it `key={slideId}` so a new slide starts clean.
  */
-export function SlideCanvas({
-  slide,
+export const SlideCanvas = memo(function SlideCanvas({
+  slideId,
+  background,
+  elements: saved,
   selectedId,
   onSelect,
-  onChange,
+  onCommit,
   editingId,
   onEditingChange,
   onPickImage,
 }: {
-  slide: SlideData;
+  slideId: string;
+  background: string;
+  elements: SlideElement[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  onChange: (elements: SlideElement[], done: boolean) => void;
+  /** The slide id travels with the change: a commit can arrive after another slide opened. */
+  onCommit: (slideId: string, elements: SlideElement[]) => void;
   editingId: string | null;
   onEditingChange: (id: string | null) => void;
   onPickImage: (elementId: string) => void;
@@ -64,7 +70,8 @@ export function SlideCanvas({
   const stageRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [guides, setGuides] = useState<Guides>({ x: [], y: [] });
-  const elements = slide.content?.elements ?? [];
+  const [draft, setDraft] = useState<SlideElement[] | null>(null);
+  const elements = draft ?? saved;
 
   // Fit 16:9 into whatever room the editor gives the canvas
   useLayoutEffect(() => {
@@ -116,13 +123,14 @@ export function SlideCanvas({
       y = Math.max(-el.height + 2, Math.min(98, y));
       setGuides({ x: gx === null ? [] : [gx], y: gy === null ? [] : [gy] });
       latest = elements.map((o) => (o.id === el.id ? { ...o, x: round(x), y: round(y) } : o));
-      onChange(latest, false);
+      setDraft(latest);
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       setGuides({ x: [], y: [] });
-      if (moved) onChange(latest, true);
+      setDraft(null);
+      if (moved) onCommit(slideId, latest);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -166,12 +174,13 @@ export function SlideCanvas({
         hh = 3;
       }
       latest = elements.map((o) => (o.id === el.id ? { ...o, x: round(x), y: round(y), width: round(w), height: round(hh) } : o));
-      onChange(latest, false);
+      setDraft(latest);
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      onChange(latest, true);
+      setDraft(null);
+      if (latest !== elements) onCommit(slideId, latest);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -194,7 +203,7 @@ export function SlideCanvas({
         <div
           ref={stageRef}
           className="relative aspect-video select-none overflow-hidden rounded-[3px] shadow-[0_0_0_1px_rgba(255,255,255,0.08),0_20px_60px_-20px_rgba(0,0,0,0.8)] [container-type:inline-size]"
-          style={{ width, backgroundColor: slide.background || "#000" }}
+          style={{ width, backgroundColor: background || "#000" }}
           onPointerDown={(e) => {
             if (e.target === e.currentTarget) {
               onSelect(null);
@@ -219,10 +228,13 @@ export function SlideCanvas({
                 }}
               >
                 {editing && el.type === "text" ? (
-                  <TextEditor el={el} onText={(t) => onChange(elements.map((o) => (o.id === el.id ? { ...o, content: t } : o)), false)} onDone={(t) => {
-                    onChange(elements.map((o) => (o.id === el.id ? { ...o, content: t } : o)), true);
-                    onEditingChange(null);
-                  }} />
+                  <TextEditor
+                    el={el}
+                    onDone={(t) => {
+                      if (t !== el.content) onCommit(slideId, elements.map((o) => (o.id === el.id ? { ...o, content: t } : o)));
+                      onEditingChange(null);
+                    }}
+                  />
                 ) : (
                   <ElementBody
                     el={el}
@@ -277,14 +289,21 @@ export function SlideCanvas({
       <span className="sr-only">Slide at {Math.round(scale * 100)}%</span>
     </div>
   );
-}
+});
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
 /** In-place text editing: plain text, styled exactly like the slide shows it. */
-function TextEditor({ el, onText, onDone }: { el: SlideElement; onText: (t: string) => void; onDone: (t: string) => void }) {
+function TextEditor({ el, onDone }: { el: SlideElement; onDone: (t: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const done = useRef(false);
+  // The typed text, kept outside the DOM: clicking elsewhere removes this box in the same
+  // event, and a removed element gets no blur, so unmounting has to save it too.
+  const text = useRef(el.content);
+  const onDoneRef = useRef(onDone);
+  useLayoutEffect(() => {
+    onDoneRef.current = onDone;
+  });
 
   useEffect(() => {
     const node = ref.current;
@@ -297,13 +316,18 @@ function TextEditor({ el, onText, onDone }: { el: SlideElement; onText: (t: stri
     const sel = window.getSelection();
     sel?.removeAllRanges();
     sel?.addRange(range);
+    return () => {
+      if (done.current) return;
+      done.current = true;
+      onDoneRef.current(text.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const finish = () => {
     if (done.current) return;
     done.current = true;
-    onDone(ref.current?.innerText.replace(/\n$/, "") ?? el.content);
+    onDone(text.current);
   };
 
   return (
@@ -321,7 +345,9 @@ function TextEditor({ el, onText, onDone }: { el: SlideElement; onText: (t: stri
         aria-label="Slide text"
         className="min-h-[1em] outline-none"
         style={textStyle(el)}
-        onInput={(e) => onText(e.currentTarget.innerText)}
+        onInput={(e) => {
+          text.current = e.currentTarget.innerText.replace(/\n$/, "");
+        }}
         onBlur={finish}
         onKeyDown={(e) => {
           e.stopPropagation();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type { Editor } from "@tiptap/react";
 import { cn } from "@/lib/utils";
 import { filterBlockCommands, type BlockCommand } from "./block-commands";
@@ -22,7 +22,7 @@ const MENU_HEIGHT = 340;
  * quote, code, table, divider, image. Arrow keys move, Enter picks, Escape closes.
  * `keyRef` is called from the editor's keydown handler so the menu can take those keys.
  */
-export function SlashMenu({
+export const SlashMenu = memo(function SlashMenu({
   editor,
   keyRef,
   onImage,
@@ -160,4 +160,4 @@ export function SlashMenu({
       </div>
     </div>
   );
-}
+});

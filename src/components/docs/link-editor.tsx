@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { Check, ExternalLink, Link2Off } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -18,7 +18,7 @@ export function normalizeHref(raw: string): string {
  * A small panel under the selection to add, change, open or remove a link.
  * Opened from the toolbar, the selection bubble or Mod+K.
  */
-export function LinkEditor({ editor, open, onClose }: { editor: Editor; open: boolean; onClose: () => void }) {
+export const LinkEditor = memo(function LinkEditor({ editor, open, onClose }: { editor: Editor; open: boolean; onClose: () => void }) {
   const [value, setValue] = useState("");
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -124,4 +124,4 @@ export function LinkEditor({ editor, open, onClose }: { editor: Editor; open: bo
       )}
     </div>
   );
-}
+});

@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -11,7 +12,7 @@ interface Heading {
 }
 
 /** The document's headings as a list to jump between. */
-export function DocOutline({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+export const DocOutline = memo(function DocOutline({ editor, onClose }: { editor: Editor; onClose: () => void }) {
   const { headings, current } = useEditorState({
     editor,
     selector: ({ editor: e }) => {
@@ -79,4 +80,4 @@ export function DocOutline({ editor, onClose }: { editor: Editor; onClose: () =>
       </nav>
     </aside>
   );
-}
+});

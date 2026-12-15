@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { Bold, Code, Highlighter, Italic, Link as LinkIcon, Strikethrough, Underline } from "lucide-react";
@@ -8,7 +9,7 @@ import { ToolButton, ToolDivider } from "./tool-button";
 import { HIGHLIGHTS } from "./editor-toolbar";
 
 /** A small bar over selected text with the formatting people reach for most. */
-export function BubbleToolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
+export const BubbleToolbar = memo(function BubbleToolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -78,4 +79,4 @@ export function BubbleToolbar({ editor, onLink }: { editor: Editor; onLink: () =
       </TooltipProvider>
     </BubbleMenu>
   );
-}
+});

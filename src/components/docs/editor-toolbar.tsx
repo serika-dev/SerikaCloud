@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { useEditorState, type Editor } from "@tiptap/react";
 import {
   AlignCenter,
@@ -104,7 +104,7 @@ const ALIGNS = [
 const menuTrigger = "inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-sm text-zinc-300 transition-colors hover:bg-white/[0.06] hover:text-foreground data-popup-open:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** The formatting bar above the page. `onLink` opens the link editor. */
-export function EditorToolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
+export const EditorToolbar = memo(function EditorToolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -388,7 +388,7 @@ export function EditorToolbar({ editor, onLink }: { editor: Editor; onLink: () =
       </div>
     </TooltipProvider>
   );
-}
+});
 
 function ColorPopover({
   label,

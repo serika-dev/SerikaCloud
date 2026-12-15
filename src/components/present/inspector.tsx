@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import {
   AlignCenter,
   AlignCenterHorizontal,
@@ -28,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { SlideView } from "./slide-view";
 import { THEMES, type SlideTheme } from "./themes";
-import type { SlideData, SlideElement } from "./types";
+import type { SlideElement } from "./types";
 
 export const SLIDE_FONTS = [
   { label: "Outfit", value: "inherit" },
@@ -181,8 +181,8 @@ function Slider({ value, min, max, onChange, suffix }: { value: number; min: num
 }
 
 /** The right-hand panel: the selected element's settings, or the slide's when nothing is selected. */
-export function Inspector({
-  slide,
+export const Inspector = memo(function Inspector({
+  background,
   element,
   theme,
   onElement,
@@ -194,7 +194,7 @@ export function Inspector({
   onTheme,
   onReplaceImage,
 }: {
-  slide: SlideData;
+  background: string;
   element: SlideElement | null;
   theme: SlideTheme;
   onElement: (patch: Partial<SlideElement>, coalesce?: string) => void;
@@ -215,7 +215,7 @@ export function Inspector({
           <p className="text-sm font-semibold">Slide</p>
         </div>
         <Section title="Background">
-          <ColorPicker value={slide.background} onChange={onBackground} colors={BACKGROUNDS} extra={[theme.background]} />
+          <ColorPicker value={background} onChange={onBackground} colors={BACKGROUNDS} extra={[theme.background]} />
         </Section>
         <Section title="Theme">
           <p className="-mt-1 text-xs text-muted-foreground">Recolours every slide. You can undo it.</p>
@@ -393,7 +393,7 @@ export function Inspector({
       </Section>
     </div>
   );
-}
+});
 
 /** A tiny title slide in a theme's colours. */
 export function ThemeSwatch({ theme }: { theme: SlideTheme }) {
